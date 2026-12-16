@@ -25,6 +25,8 @@ cargo test --workspace --manifest-path src-tauri/Cargo.toml
 npm --prefix frontend exec -- tauri build --config src-tauri/tauri.conf.json --ci
 ```
 
+Local toolchains and temporary build files can be kept under `.tmp/` (keep it in your local ignore rules); for example, a Rust toolchain installed there can be used by prepending `.tmp/cargo/bin` to `PATH` and setting `CARGO_HOME` and `RUSTUP_HOME`.
+
 The complete scope, milestones, CI matrix, migration rules, and acceptance gates are documented in [`docs/TAURI-PORT-PLAN.md`](docs/TAURI-PORT-PLAN.md). The previous WPF implementation is a rollback/reference baseline, not a second current application.
 
 The detailed migration notes from v1.1.0 to v2.0.0, including compatibility and rollback behavior, are maintained in [`CHANGELOG.md`](CHANGELOG.md).

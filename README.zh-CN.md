@@ -27,6 +27,8 @@ cargo test --workspace --manifest-path src-tauri/Cargo.toml
 npm --prefix frontend exec -- tauri build --config src-tauri/tauri.conf.json --ci
 ```
 
+本地工具链与临时构建文件可以放在 `.tmp/` 下（请加入本地忽略规则）；例如放在其中的 Rust 工具链可通过把 `.tmp/cargo/bin` 加入 `PATH` 并设置 `CARGO_HOME`、`RUSTUP_HOME` 来使用。
+
 完整范围、里程碑、CI 矩阵、迁移规则和验收门槛见 [`docs/TAURI-PORT-PLAN.md`](docs/TAURI-PORT-PLAN.md)。旧版 WPF 仅作为回滚/对照基线，不是第二套当前应用。
 
 从 v1.1.0 到 v2.0.0 的详细迁移说明、兼容性和回滚行为见 [`CHANGELOG.md`](CHANGELOG.md)。
