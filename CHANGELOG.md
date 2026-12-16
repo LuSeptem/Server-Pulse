@@ -6,11 +6,13 @@
 
 - 修复服务器磁盘已满、无法创建采样临时目录时，正常 GPU 卡片全部消失的问题。采样器会尝试可写的临时目录，GPU 基础指标不再依赖临时文件；存在可写目录时，用户占用明细也能继续采集。
 - 修复按用户内存占用因重复汇总共享页而明显高于整机已用内存的问题。用户内存改为按进程 PSS 归因，共享页按映射进程比例分摊；无法读取 PSS 时回退到私有匿名内存并标记为部分可用。整机 MEM 仍按 `MemTotal - MemAvailable` 计算，不可回收的共享/tmpfs 内存计入已用。
+- 修复 Windows 便携版从低完整性（Low integrity）目录继承标签时，启动阶段无法写入 `%LOCALAPPDATA%`，导致 WebView2 初始化失败、主窗口闪现后消失的问题。新增 `scripts/Stage-Portable.ps1`，复制便携版时设置 Medium 完整性标签并校验 SHA-256。
 
 ### English
 
 - Fixed readable GPU cards disappearing when a full server filesystem prevents temporary workspace creation. The sampler tries writable fallback directories and collects basic GPU metrics without temporary files; user attribution continues when a writable workspace is available.
 - Fixed per-user memory attribution exceeding whole-machine used memory by counting shared pages once per process. Per-user memory now uses each process's proportional set size (PSS), dividing shared pages across mapping processes; when PSS is unavailable it falls back to private anonymous memory and marks attribution partial. Whole-machine MEM remains `MemTotal - MemAvailable`, which counts unreclaimable shared/tmpfs memory as used.
+- Fixed the Windows portable build inheriting a Low integrity label from its checkout directory, which prevented writes under `%LOCALAPPDATA%`, caused WebView2 initialization to fail, and made the main window flash and disappear. Added `scripts/Stage-Portable.ps1` to set Medium integrity on the portable copy and verify its SHA-256.
 
 ## v2.1.6 — 2026-10-21
 

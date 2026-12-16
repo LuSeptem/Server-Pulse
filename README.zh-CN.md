@@ -29,6 +29,19 @@ npm --prefix frontend exec -- tauri build --config src-tauri/tauri.conf.json --c
 
 本地工具链与临时构建文件可以放在 `.tmp/` 下（请加入本地忽略规则）；例如放在其中的 Rust 工具链可通过把 `.tmp/cargo/bin` 加入 `PATH` 并设置 `CARGO_HOME`、`RUSTUP_HOME` 来使用。
 
+对于可信的本地 Windows 构建，请先退出 Server Pulse，然后在仓库根目录的 PowerShell 中执行以下命令。临时目录仅对当前 shell 生效，以便构建工具能在带有 Low 完整性标签的检出目录中工作。
+
+```powershell
+$env:TEMP = $env:TMP = (New-Item -ItemType Directory -Force .tmp/tmp).FullName
+npm run build --prefix frontend
+if ($LASTEXITCODE) { throw 'Frontend build failed' }
+cargo build --release --locked --manifest-path src-tauri/Cargo.toml
+if ($LASTEXITCODE) { throw 'Desktop build failed' }
+.\scripts\Stage-Portable.ps1
+```
+
+如果启动时窗口消失，请检查 `icacls .\ServerPulse-Portable.exe`。继承的 Low 完整性标签会阻止写入 `%LOCALAPPDATA%` 下的 WebView2 配置和历史记录。打包脚本仅对便携版副本设置 Medium 完整性并校验其 SHA-256，不改变目录权限和已有数据。
+
 完整范围、里程碑、CI 矩阵、迁移规则和验收门槛见 [`docs/TAURI-PORT-PLAN.md`](docs/TAURI-PORT-PLAN.md)。旧版 WPF 仅作为回滚/对照基线，不是第二套当前应用。
 
 从 v1.1.0 到 v2.0.0 的详细迁移说明、兼容性和回滚行为见 [`CHANGELOG.md`](CHANGELOG.md)。
