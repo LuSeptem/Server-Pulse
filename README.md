@@ -27,6 +27,19 @@ npm --prefix frontend exec -- tauri build --config src-tauri/tauri.conf.json --c
 
 Local toolchains and temporary build files can be kept under `.tmp/` (keep it in your local ignore rules); for example, a Rust toolchain installed there can be used by prepending `.tmp/cargo/bin` to `PATH` and setting `CARGO_HOME` and `RUSTUP_HOME`.
 
+For a trusted local Windows build, exit Server Pulse and run the following from the repository root in PowerShell. The temporary directory is scoped to this shell and allows build tools to work in a Low integrity checkout.
+
+```powershell
+$env:TEMP = $env:TMP = (New-Item -ItemType Directory -Force .tmp/tmp).FullName
+npm run build --prefix frontend
+if ($LASTEXITCODE) { throw 'Frontend build failed' }
+cargo build --release --locked --manifest-path src-tauri/Cargo.toml
+if ($LASTEXITCODE) { throw 'Desktop build failed' }
+.\scripts\Stage-Portable.ps1
+```
+
+If the window disappears during startup, check `icacls .\ServerPulse-Portable.exe`. An inherited Low integrity label can block writes to both the WebView2 profile and history under `%LOCALAPPDATA%`. The staging script sets Medium integrity on the portable copy only and verifies its SHA-256 against the release binary. It leaves directory permissions and existing data unchanged.
+
 The complete scope, milestones, CI matrix, migration rules, and acceptance gates are documented in [`docs/TAURI-PORT-PLAN.md`](docs/TAURI-PORT-PLAN.md). The previous WPF implementation is a rollback/reference baseline, not a second current application.
 
 The detailed migration notes from v1.1.0 to v2.0.0, including compatibility and rollback behavior, are maintained in [`CHANGELOG.md`](CHANGELOG.md).
