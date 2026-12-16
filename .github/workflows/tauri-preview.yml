@@ -37,6 +37,7 @@ jobs:
         run: |
           sh tests/sampler-gpu.test.sh
           sh tests/sampler-temp.test.sh
+          sh tests/sampler-memory.test.sh
       - run: cargo test --workspace --manifest-path src-tauri/Cargo.toml
 
   windows-build:

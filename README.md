@@ -155,7 +155,7 @@ Each monitored server uses one long-lived SSH collection session. The remote sam
 ## Metrics and user details
 
 - **CPU** is the whole-server CPU percentage.
-- **MEM** shows the percentage plus used/total memory (total), for example `73.0% · 92.2 / 125.5 GB`.
+- **MEM** shows the percentage plus used/total memory (total), for example `73.0% · 92.2 / 125.5 GB`. Used memory is `MemTotal - MemAvailable` from `/proc/meminfo`: reclaimable page cache is excluded, while unreclaimable shared/tmpfs memory is counted as used (so the card can be higher than the `used` column of `free`, which classifies shared memory as cache). Per-user memory is summed from each process's proportional set size (PSS), so shared pages are divided across mapping processes instead of counted once per process; when PSS is unavailable the sampler falls back to private anonymous memory (`RssAnon`) and marks attribution partial.
 - Disk usage is available under **全部磁盘** below the GPU cards; the separate **DISK** summary box is removed.
 - **GPU** cards show the model, utilization, used/total VRAM, and temperature.
   If a failed GPU causes `nvidia-smi`'s bulk query to fail, the sampler retries individually by the indices reported by `nvidia-smi -L` and keeps all readable GPUs. Index selection also avoids UUID lookup failures caused by another inaccessible device. The server card reports partial or unavailable GPU data instead of silently hiding a driver failure. An inaccessible GPU still requires server-side driver/hardware diagnosis.
@@ -165,6 +165,7 @@ Each monitored server uses one long-lived SSH collection session. The remote sam
   The sampler tries the configured `TMPDIR`, `/tmp`, then `/dev/shm`, checking that the selected directory accepts file writes. GPU metric queries use memory rather than temporary files; if every temporary location is unavailable, GPU cards still update while user attribution is marked unavailable. Temporary workspaces are private and removed after each sample. This fallback does not free space on a full server filesystem.
   Per-user VRAM details also retry process queries per readable GPU when a bulk query fails; regression checks cover user totals, process counts, empty devices, and failures isolated to one device.
   Live snapshots and server-side history use independent attribution status per GPU. Unavailable detail popups report a collection failure instead of implying that no user is using the GPU.
+  Memory attribution regression checks run with `sh tests/sampler-memory.test.sh`.
 
 Hover a CPU, MEM, or per-card VRAM value/progress bar to preview user attribution. Click to pin the panel; click the same metric again, click empty space, or press `Esc` to close it. Clicking another metric replaces the pinned panel. The first eight users by current usage are shown, with **System / unattributed** always listed separately at the end.
 

@@ -5,10 +5,12 @@
 ### 中文
 
 - 修复服务器磁盘已满、无法创建采样临时目录时，正常 GPU 卡片全部消失的问题。采样器会尝试可写的临时目录，GPU 基础指标不再依赖临时文件；存在可写目录时，用户占用明细也能继续采集。
+- 修复按用户内存占用因重复汇总共享页而明显高于整机已用内存的问题。用户内存改为按进程 PSS 归因，共享页按映射进程比例分摊；无法读取 PSS 时回退到私有匿名内存并标记为部分可用。整机 MEM 仍按 `MemTotal - MemAvailable` 计算，不可回收的共享/tmpfs 内存计入已用。
 
 ### English
 
 - Fixed readable GPU cards disappearing when a full server filesystem prevents temporary workspace creation. The sampler tries writable fallback directories and collects basic GPU metrics without temporary files; user attribution continues when a writable workspace is available.
+- Fixed per-user memory attribution exceeding whole-machine used memory by counting shared pages once per process. Per-user memory now uses each process's proportional set size (PSS), dividing shared pages across mapping processes; when PSS is unavailable it falls back to private anonymous memory and marks attribution partial. Whole-machine MEM remains `MemTotal - MemAvailable`, which counts unreclaimable shared/tmpfs memory as used.
 
 ## v2.1.6 — 2026-10-21
 

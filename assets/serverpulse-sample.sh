@@ -11,7 +11,9 @@ shell_tab=$(printf '\t')
 snapshot_processes() {
   output=$1
   meta=$2
+  collect_pss=$3
   skipped=0
+  pss_fallback=0
   : > "$output" 2>/dev/null || return 1
   for process_dir in /proc/[0-9]*; do
     [ -d "$process_dir" ] || continue
@@ -27,11 +29,15 @@ snapshot_processes() {
       continue
     }
     user_id=
+    rss_anon_kib=
     while IFS="$shell_tab " read -r status_key status_value status_rest; do
-      if [ "$status_key" = "Uid:" ]; then
-        user_id=$status_value
-        break
-      fi
+      case "$status_key" in
+        Uid:) user_id=$status_value ;;
+        RssAnon:)
+          rss_anon_kib=$status_value
+          break
+          ;;
+      esac
     done < "$process_dir/status" 2>/dev/null
     case "$user_id:${12}:${13}:${20}:${22}" in
       *[!0-9:-]*|:*|*::* )
@@ -39,9 +45,37 @@ snapshot_processes() {
         continue
         ;;
     esac
-    printf '%s %s %s %s %s\n' "$pid" "${20}" "$user_id" "$(( ${12} + ${13} ))" "${22}" >> "$output"
+    # Per-user memory uses PSS so pages shared by several processes (shared
+    # libraries, /dev/shm model shards, forked workers) are counted once in
+    # total. Older kernels without smaps_rollup and processes whose smaps are
+    # unreadable fall back to private anonymous memory, which avoids counting
+    # shared pages again for every process.
+    memory_kib=0
+    if [ -n "$page_size" ]; then
+      memory_kib=$(( ${22} * page_size / 1024 ))
+    fi
+    case "$rss_anon_kib" in
+      ''|*[!0-9]*) ;;
+      *) memory_kib=$rss_anon_kib ;;
+    esac
+    if [ "$collect_pss" = 1 ] && [ "${22}" -gt 0 ]; then
+      pss_kib=
+      if [ -r "$process_dir/smaps_rollup" ]; then
+        while IFS=' ' read -r smaps_key smaps_value smaps_rest; do
+          if [ "$smaps_key" = "Pss:" ]; then
+            pss_kib=$smaps_value
+            break
+          fi
+        done < "$process_dir/smaps_rollup" 2>/dev/null
+      fi
+      case "$pss_kib" in
+        ''|*[!0-9]*) pss_fallback=$((pss_fallback+1)) ;;
+        *) memory_kib=$pss_kib ;;
+      esac
+    fi
+    printf '%s %s %s %s %s\n' "$pid" "${20}" "$user_id" "$(( ${12} + ${13} ))" "$memory_kib" >> "$output"
   done
-  printf '%s\n' "$skipped" > "$meta"
+  printf '%s %s\n' "$skipped" "$pss_fallback" > "$meta"
 }
 
 user_name() {
@@ -98,11 +132,12 @@ read_cpu_sample() {
   sampled_idle=$((cpu_idle+cpu_wait))
 }
 
+page_size=$(getconf PAGESIZE 2>/dev/null || true)
 process_collection=0
 read_cpu_sample
 total_before_1=$sampled_total
 idle_before_1=$sampled_idle
-if [ -n "$metrics_tmp" ] && snapshot_processes "$metrics_tmp/processes-1" "$metrics_tmp/skipped-1"; then
+if [ -n "$metrics_tmp" ] && snapshot_processes "$metrics_tmp/processes-1" "$metrics_tmp/skipped-1" 0; then
   process_collection=1
 fi
 read_cpu_sample
@@ -112,7 +147,7 @@ sleep 0.2
 read_cpu_sample
 total_before_2=$sampled_total
 idle_before_2=$sampled_idle
-if [ "$process_collection" -eq 1 ] && snapshot_processes "$metrics_tmp/processes-2" "$metrics_tmp/skipped-2"; then
+if [ "$process_collection" -eq 1 ] && snapshot_processes "$metrics_tmp/processes-2" "$metrics_tmp/skipped-2" 1; then
   process_collection=2
 fi
 read_cpu_sample
@@ -139,10 +174,13 @@ echo "UPTIME_SECONDS=$(cut -d. -f1 /proc/uptime)"
 
 process_status=unavailable
 process_skipped=0
-page_size=$(getconf PAGESIZE 2>/dev/null || true)
+pss_fallback=0
 if [ "$process_collection" -eq 2 ] && [ -n "$page_size" ]; then
-  skipped_1=$(cat "$metrics_tmp/skipped-1" 2>/dev/null || echo 0)
-  skipped_2=$(cat "$metrics_tmp/skipped-2" 2>/dev/null || echo 0)
+  skipped_1=0
+  skipped_2=0
+  pss_fallback_1=0
+  read -r skipped_1 pss_fallback_1 2>/dev/null < "$metrics_tmp/skipped-1" || true
+  read -r skipped_2 pss_fallback 2>/dev/null < "$metrics_tmp/skipped-2" || true
   process_skipped=$((skipped_1+skipped_2))
   if [ "$process_skipped" -eq 0 ]; then process_status=ok; else process_status=partial; fi
   awk 'NR==FNR { first[$1 SUBSEP $2]=$4; next }
@@ -169,17 +207,22 @@ if [ "$process_collection" -eq 2 ] && [ -n "$page_size" ]; then
     done < "$metrics_tmp/cpu-users"
   fi
   if [ -f "$metrics_tmp/memory-users" ]; then
-    while read user_id rss_pages pcount; do
+    while read user_id memory_kib pcount; do
       [ -n "$user_id" ] || continue
-      user_mib=$(awk -v pages="$rss_pages" -v bytes="$page_size" 'BEGIN { printf "%.3f", pages*bytes/1048576 }')
+      user_mib=$(awk -v kib="$memory_kib" 'BEGIN { printf "%.3f", kib/1024 }')
       printf 'MEMORY_USER=%s\t%s\t%s\t%s\n' "$user_id" "$(user_name "$user_id")" "$user_mib" "${pcount:-1}"
     done < "$metrics_tmp/memory-users"
   fi
 fi
+memory_status=$process_status
+if [ "$process_status" != unavailable ] && [ "$pss_fallback" -gt 0 ]; then
+  memory_status=partial
+fi
 echo "CPU_USER_STATUS=$process_status"
 echo "CPU_USER_SKIPPED=$process_skipped"
-echo "MEMORY_USER_STATUS=$process_status"
+echo "MEMORY_USER_STATUS=$memory_status"
 echo "MEMORY_USER_SKIPPED=$process_skipped"
+echo "MEMORY_USER_FALLBACK=$pss_fallback"
 
 echo "GPUS_BEGIN"
 gpu_query_status=unavailable

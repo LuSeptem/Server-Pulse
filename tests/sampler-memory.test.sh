@@ -1,0 +1,98 @@
+#!/bin/sh
+# Per-user memory attribution must not sum RSS per process: shared pages
+# (shared libraries, /dev/shm shards, forked workers) would be counted once
+# for every mapping and make the per-user total exceed whole-machine usage.
+set -eu
+repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+test_parent=$(CDPATH= cd -- "${TMPDIR:-/tmp}" && pwd)
+test_tmp=$(mktemp -d "$test_parent/serverpulse-memory-test.XXXXXX")
+case "$test_tmp" in
+  "$test_parent"/serverpulse-memory-test.??????) ;;
+  *) echo "Unexpected temporary directory"; exit 1 ;;
+esac
+trap 'rm -rf "$test_tmp"' EXIT HUP INT TERM
+
+# Build a stat line with the fields the sampler reads after the comm field:
+# utime ($12), stime ($13), starttime ($20, after "comm) ") and RSS ($22).
+write_process() {
+  fixture=$1
+  pid=$2
+  start=$3
+  rss_pages=$4
+  rss_anon_kib=$5
+  pss_kib=$6
+  process_dir="$fixture/proc/$pid"
+  mkdir -p "$process_dir"
+  printf '%s (python) S 1 1 1 0 -1 4194304 0 0 0 0 0 0 0 0 20 0 1 0 %s 0 %s\n' \
+    "$pid" "$start" "$rss_pages" > "$process_dir/stat"
+  {
+    printf 'Name:\tpython\n'
+    printf 'Uid:\t1000\t1000\t1000\t1000\n'
+    if [ "$rss_anon_kib" != "-" ]; then
+      printf 'RssAnon:\t%s kB\n' "$rss_anon_kib"
+    fi
+  } > "$process_dir/status"
+  if [ "$pss_kib" != "-" ]; then
+    {
+      printf '00400000-00401000 r-xp 00000000 08:01 1 /usr/bin/python\n'
+      printf 'Size: 4 kB\n'
+      printf 'Rss: %s kB\n' "$rss_pages"
+      printf 'Pss: %s kB\n' "$pss_kib"
+      printf 'Pss_Anon: %s kB\n' "$pss_kib"
+    } > "$process_dir/smaps_rollup"
+  fi
+}
+
+# Source the real sampler against a synthetic /proc so the CPU/memory section
+# and the final MEMORY_USER lines are exercised without Linux-specific tools.
+run_sampler() {
+  scenario=$1
+  fixture="$test_tmp/$scenario"
+  mkdir -p "$fixture/proc"
+  printf 'cpu  100 0 100 1000 0 0 0 0 0 0\n' > "$fixture/proc/stat"
+  printf 'MemTotal:       131072 kB\nMemAvailable:    65536 kB\n' > "$fixture/proc/meminfo"
+  printf '0.00 0.00 0.00 1/1 1\n' > "$fixture/proc/loadavg"
+  printf '100.00 0.00\n' > "$fixture/proc/uptime"
+  if [ "$scenario" = shared ]; then
+    # PSS 30000 for process 101; process 102 has unreadable smaps and falls
+    # back to private anonymous memory (2000 kB). RSS would report 160000
+    # KiB for each process and inflate the user total to 320000 KiB.
+    write_process "$fixture" 101 1000 40000 10000 30000
+    write_process "$fixture" 102 2000 40000 2000 -
+  else
+    # Both processes expose PSS and must be summed from Pss, not RSS.
+    write_process "$fixture" 201 1000 40000 9999 30000
+    write_process "$fixture" 202 2000 40000 9999 20000
+  fi
+  sed "s#/proc/#$fixture/proc/#g" "$repo_root/assets/serverpulse-sample.sh" > "$fixture/sampler.sh"
+
+  hostname() { printf 'memory-test-host\n'; }
+  getconf() { printf '4096\n'; }
+  sleep() { :; }
+  getent() { printf 'monitor:x:1000:1000::/home/monitor:/bin/sh\n'; }
+  nvidia-smi() { return 1; }
+  df() { printf 'Filesystem Type 1K-blocks Used Available Capacity Mounted on\n'; }
+  export TMPDIR="$fixture"
+  (
+    . "$fixture/sampler.sh"
+  ) > "$fixture/output"
+}
+
+run_sampler shared
+grep -qx 'MEM_TOTAL_KIB=131072' "$test_tmp/shared/output"
+grep -qx 'MEM_USED_KIB=65536' "$test_tmp/shared/output"
+grep -qx 'MEM_PERCENT=50.0' "$test_tmp/shared/output"
+grep -qx "$(printf 'MEMORY_USER=1000\tmonitor\t31.250\t2')" "$test_tmp/shared/output"
+grep -qx 'MEMORY_USER_STATUS=partial' "$test_tmp/shared/output"
+grep -qx 'MEMORY_USER_FALLBACK=1' "$test_tmp/shared/output"
+if grep -q "$(printf 'MEMORY_USER=1000\tmonitor\t312.500')" "$test_tmp/shared/output"; then
+  echo "FAIL shared: per-user memory still sums RSS"
+  exit 1
+fi
+echo 'PASS shared: PSS attribution with RssAnon fallback'
+
+run_sampler proportional
+grep -qx "$(printf 'MEMORY_USER=1000\tmonitor\t48.828\t2')" "$test_tmp/proportional/output"
+grep -qx 'MEMORY_USER_STATUS=ok' "$test_tmp/proportional/output"
+grep -qx 'MEMORY_USER_FALLBACK=0' "$test_tmp/proportional/output"
+echo 'PASS proportional: all processes attributed by PSS'
