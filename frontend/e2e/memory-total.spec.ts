@@ -83,7 +83,12 @@ test('main window MEM metric shows used/total GB', async ({ page }) => {
         cpuUserStatus: 'ok',
         cpuUsers: [],
         memoryUserStatus: 'ok',
-        memoryUsers: [],
+        memoryUsers: [{ uid: '1000', name: 'alice', usedMib: 1024, percent: null }],
+        shmUserStatus: 'partial',
+        shmUsers: [
+          { uid: '1000', name: 'alice', usedMib: 0.5 },
+          { uid: '2000', name: 'bob', usedMib: 2048 },
+        ],
         gpus: [],
         disks: [],
       },
@@ -93,6 +98,18 @@ test('main window MEM metric shows used/total GB', async ({ page }) => {
   const memCell = page.locator('.metric', { hasText: 'MEM' }).first()
   await expect(memCell).toContainText('72.1%')
   await expect(memCell).toContainText('92.3 / 128.0 GB')
+  await memCell.click()
+  const popup = page.locator('.user-usage-popup')
+  await expect(popup).not.toContainText('bob')
+  await popup.getByRole('button', { name: /SHM/ }).click()
+  await expect(popup.locator('.user-popup-status')).toHaveText('部分可用')
+  await expect(popup.locator('.user-usage-row').first()).toContainText('bob')
+  await expect(popup).toContainText('2.00 GiB')
+  await expect(popup).toContainText('512 KiB')
+  await expect(popup.locator('.is-system')).toHaveCount(0)
+  await popup.getByRole('button', { name: '进程内存' }).click()
+  await expect(popup.locator('.user-popup-status')).toHaveText('完整')
+  await expect(popup).not.toContainText('bob')
 })
 
 test('history page RAM chip shows total memory', async ({ page }) => {

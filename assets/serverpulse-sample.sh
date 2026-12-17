@@ -224,6 +224,38 @@ echo "MEMORY_USER_STATUS=$memory_status"
 echo "MEMORY_USER_SKIPPED=$process_skipped"
 echo "MEMORY_USER_FALLBACK=$pss_fallback"
 
+# File ownership and process PSS overlap. Report allocated 512-byte blocks
+# separately, including unmapped files, without sending paths over SSH.
+sample_shm() {
+  if [ ! -d /dev/shm ] || ! command -v timeout >/dev/null 2>&1; then
+    echo "SHM_USER_STATUS=unavailable"
+    return
+  fi
+  {
+    if timeout 2 find /dev/shm -xdev -path "${metrics_tmp:-/nonexistent}" -prune -o \
+        -type f -printf '%U %b %D %i %n\n' 2>/dev/null; then
+      echo complete
+    fi
+  } | awk '
+    $1 == "complete" { complete=1; next }
+    NF == 5 && $1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ {
+      if ($5 > 1 && seen[$3 SUBSEP $4]++) next
+      if ($2 > 0) blocks[$1]+=$2
+      scanned=1
+    }
+    END {
+      for (uid in blocks) printf "%s %.9f\n", uid, blocks[uid]/2048
+      print "status", (complete ? "ok" : scanned ? "partial" : "unavailable")
+    }' | while read -r owner amount; do
+      if [ "$owner" = status ]; then
+        echo "SHM_USER_STATUS=$amount"
+      else
+        printf 'SHM_USER=%s\t%s\t%s\n' "$owner" "$(user_name "$owner")" "$amount"
+      fi
+    done
+}
+sample_shm
+
 echo "GPUS_BEGIN"
 gpu_query_status=unavailable
 gpu_metrics_status=

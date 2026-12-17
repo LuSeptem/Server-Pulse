@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { DiskAttributionRecord, MetricSnapshot, UserUsageStatus } from '../types'
 import type { UserUsageTargetInfo } from '../composables/useUserUsagePopup'
 
@@ -8,7 +8,7 @@ const props = defineProps<{
   snapshot?: MetricSnapshot
   isPinned: boolean
   expanded: boolean
-  coords: { x: number; y: number }
+  coords: { x: number; y: number; maxHeight?: number }
   diskAttribution?: DiskAttributionRecord | null
 }>()
 
@@ -25,6 +25,15 @@ interface FormattedUserRow {
   processCount?: number | null
   displayValue: string
   sortValue: number
+}
+
+const showShm = ref(false)
+watch(() => props.target, () => { showShm.value = false })
+const shmTotal = computed(() => (props.snapshot?.shmUsers ?? []).reduce((sum, u) => sum + u.usedMib, 0))
+function formatShm(mib: number) {
+  if (mib >= 1024) return `${(mib / 1024).toFixed(2)} GiB`
+  if (mib >= 1) return `${mib.toFixed(1)} MiB`
+  return `${mib * 1024} KiB`
 }
 
 const title = computed(() => {
@@ -51,6 +60,7 @@ const status = computed<UserUsageStatus>(() => {
     return props.snapshot.cpuUserStatus ?? 'unavailable'
   }
   if (props.target.kind === 'memory') {
+    if (showShm.value) return props.snapshot.shmUserStatus ?? 'unavailable'
     return props.snapshot.memoryUserStatus ?? 'unavailable'
   }
   const gpu = props.snapshot.gpus?.find((g) => g.index === props.target?.gpuIndex)
@@ -100,6 +110,14 @@ const userRows = computed<FormattedUserRow[]>(() => {
   }
 
   if (props.target.kind === 'memory') {
+    if (showShm.value) {
+      return (props.snapshot.shmUsers ?? []).map(u => ({
+        key: `shm-${u.uid}`,
+        name: u.name || `UID ${u.uid}`,
+        displayValue: formatShm(u.usedMib),
+        sortValue: u.usedMib,
+      })).sort((a, b) => b.sortValue - a.sortValue)
+    }
     const users = props.snapshot.memoryUsers || []
     const total = props.snapshot.memoryTotalMib || 0
     return users
@@ -143,6 +161,7 @@ const visibleRows = computed(() => {
 })
 
 const systemRow = computed(() => {
+  if (showShm.value) return null
   if (!props.snapshot || !props.target || status.value === 'unavailable') {
     return null
   }
@@ -189,6 +208,7 @@ const systemRow = computed(() => {
 })
 
 const footnote = computed(() => {
+  if (showShm.value) return '/dev/shm 按文件属主统计，与进程内存可能重叠。'
   if (props.isPinned) {
     return '* 点击服务器卡片任意区域或右上角关闭按钮可解除固定'
   }
@@ -205,6 +225,8 @@ const footnote = computed(() => {
       :style="{
         left: `${coords.x}px`,
         top: `${coords.y}px`,
+        maxHeight: coords.maxHeight ? `${coords.maxHeight}px` : undefined,
+        overflowY: coords.maxHeight ? 'auto' : undefined,
       }"
       @mouseenter="emit('mouseenter')"
       @mouseleave="emit('mouseleave')"
@@ -226,12 +248,19 @@ const footnote = computed(() => {
         </button>
       </header>
 
+      <div v-if="target.kind === 'memory'" class="memory-switch">
+        <button type="button" :aria-pressed="!showShm" @click="showShm = false">进程内存</button>
+        <button type="button" :aria-pressed="showShm" @click="showShm = true">
+          SHM · {{ snapshot?.shmUserStatus === 'ok' ? formatShm(shmTotal) : snapshot?.shmUserStatus === 'partial' ? '部分可用' : '不可用' }}
+        </button>
+      </div>
+
       <div class="user-popup-status-bar">
         <span class="user-popup-status" :class="'status-' + status">
           {{ statusLabel }}
         </span>
         <span class="user-popup-count">
-          {{ status === 'unavailable' ? '用户明细不可用' : target?.kind === 'disk'
+          {{ status === 'unavailable' ? '用户明细不可用' : showShm ? `${userRows.length} 位属主 · 已统计 ${formatShm(shmTotal)}` : target?.kind === 'disk'
             ? `已扫描 ${userRows.length} 位用户`
             : `${userRows.length} 位用户活跃` }}
         </span>
@@ -243,7 +272,7 @@ const footnote = computed(() => {
 
       <div class="user-popup-content">
         <div v-if="userRows.length === 0" class="user-popup-empty">
-          {{ status === 'unavailable' ? '用户占用数据采集失败，暂无法显示明细。' : target?.kind === 'disk' ? '暂无用户占用数据' : '暂无用户活跃进程' }}
+          {{ status === 'unavailable' ? '用户占用数据采集失败，暂无法显示明细。' : showShm ? '未发现占用空间的文件' : target?.kind === 'disk' ? '暂无用户占用数据' : '暂无用户活跃进程' }}
         </div>
 
         <div v-else class="user-rows-list">
@@ -283,3 +312,18 @@ const footnote = computed(() => {
     </div>
   </Teleport>
 </template>
+
+<style scoped>
+.memory-switch { display: flex; gap: 4px; }
+.memory-switch button {
+  flex: 1;
+  padding: 4px 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #a5b7aa;
+  font-size: 11px;
+  cursor: pointer;
+}
+.memory-switch button[aria-pressed="true"] { background: #253b2c; color: #85e89d; }
+</style>

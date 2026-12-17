@@ -64,7 +64,14 @@ run_sampler() {
     write_process "$fixture" 201 1000 40000 9999 30000
     write_process "$fixture" 202 2000 40000 9999 20000
   fi
-  sed "s#/proc/#$fixture/proc/#g" "$repo_root/assets/serverpulse-sample.sh" > "$fixture/sampler.sh"
+  mkdir -p "$fixture/shm"
+  sed "s#/proc/#$fixture/proc/#g; s#/dev/shm#$fixture/shm#g" "$repo_root/assets/serverpulse-sample.sh" > "$fixture/sampler.sh"
+
+  timeout() {
+    # UID, allocated blocks, device, inode, link count. UID 2000 has no PID.
+    printf '1000 2048 1 42 2\n1000 2048 1 42 2\n1000 8 1 43 1\n2000 4096 1 44 1\n2000 0 1 45 1\n'
+    [ "$scenario" = proportional ]
+  }
 
   hostname() { printf 'memory-test-host\n'; }
   getconf() { printf '4096\n'; }
@@ -79,6 +86,8 @@ run_sampler() {
 }
 
 run_sampler shared
+grep -qx 'SHM_USER_STATUS=partial' "$test_tmp/shared/output"
+grep -qx "$(printf 'SHM_USER=2000\tUID 2000\t2.000000000')" "$test_tmp/shared/output"
 grep -qx 'MEM_TOTAL_KIB=131072' "$test_tmp/shared/output"
 grep -qx 'MEM_USED_KIB=65536' "$test_tmp/shared/output"
 grep -qx 'MEM_PERCENT=50.0' "$test_tmp/shared/output"
@@ -92,6 +101,8 @@ fi
 echo 'PASS shared: PSS attribution with RssAnon fallback'
 
 run_sampler proportional
+grep -qx 'SHM_USER_STATUS=ok' "$test_tmp/proportional/output"
+grep -qx "$(printf 'SHM_USER=1000\tmonitor\t1.003906250')" "$test_tmp/proportional/output"
 grep -qx "$(printf 'MEMORY_USER=1000\tmonitor\t48.828\t2')" "$test_tmp/proportional/output"
 grep -qx 'MEMORY_USER_STATUS=ok' "$test_tmp/proportional/output"
 grep -qx 'MEMORY_USER_FALLBACK=0' "$test_tmp/proportional/output"

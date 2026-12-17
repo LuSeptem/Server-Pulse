@@ -15,7 +15,7 @@ export interface UserUsageTargetInfo {
 const currentTarget = ref<UserUsageTargetInfo | null>(null)
 const isPinned = ref(false)
 const isExpanded = ref(false)
-const popupCoords = ref({ x: 0, y: 0 })
+const popupCoords = ref<{ x: number; y: number; maxHeight?: number }>({ x: 0, y: 0 })
 const isPopupHovered = ref(false)
 
 let closeTimer: ReturnType<typeof setTimeout> | null = null
@@ -27,10 +27,10 @@ function cancelCloseTimer() {
   }
 }
 
-function calculateCoords(el: HTMLElement) {
+function calculateCoords(el: HTMLElement, kind: UserUsageKind) {
   const rect = el.getBoundingClientRect()
   const padding = 8
-  const popupWidth = 280
+  const popupWidth = 290
   const popupHeight = 340
 
   let x = rect.left + rect.width + padding
@@ -42,6 +42,14 @@ function calculateCoords(el: HTMLElement) {
   if (x < padding) {
     x = Math.max(padding, Math.min(window.innerWidth - popupWidth - padding, rect.left))
     y = rect.bottom + padding
+    // Leave the MEM cell clickable when its preview opens on pointer entry.
+    if (kind === 'memory') {
+      const below = window.innerHeight - y - padding
+      const above = rect.top - 2 * padding
+      const maxHeight = Math.floor(Math.min(popupHeight, Math.max(below, above)))
+      if (above > below) y = rect.top - padding - maxHeight
+      return { x: Math.round(x), y: Math.round(y), maxHeight }
+    }
   }
 
   if (y + popupHeight > window.innerHeight - padding) {
@@ -66,7 +74,7 @@ export function useUserUsagePopup() {
     }
     currentTarget.value = target
     isPinned.value = pinned
-    popupCoords.value = calculateCoords(el)
+    popupCoords.value = calculateCoords(el, target.kind)
   }
 
   function close(force = false) {

@@ -247,6 +247,14 @@ pub struct CpuUserUsage {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
+pub struct ShmUserUsage {
+    pub uid: String,
+    pub name: String,
+    pub used_mib: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
 pub struct MemoryUserUsage {
     pub uid: String,
     pub name: String,
@@ -314,6 +322,10 @@ pub struct MetricSnapshot {
     pub memory_user_status: UserUsageStatus,
     pub memory_users: Vec<MemoryUserUsage>,
     #[serde(default)]
+    pub shm_user_status: Option<UserUsageStatus>,
+    #[serde(default)]
+    pub shm_users: Vec<ShmUserUsage>,
+    #[serde(default)]
     pub gpu_query_status: Option<UserUsageStatus>,
     pub gpus: Vec<GpuMetric>,
     pub disks: Vec<DiskMetric>,
@@ -368,6 +380,7 @@ pub fn parse_metric_output(output: &str) -> Result<MetricSnapshot, ServerPulseEr
     let mut gpu_lines = Vec::new();
     let mut cpu_users = Vec::new();
     let mut memory_users = Vec::new();
+    let mut shm_users = Vec::new();
     let mut gpu_users = HashMap::<String, Vec<GpuUserUsage>>::new();
     let mut gpu_unmapped = HashMap::<String, u32>::new();
     let mut disks = Vec::new();
@@ -448,6 +461,15 @@ pub fn parse_metric_output(output: &str) -> Result<MetricSnapshot, ServerPulseEr
                             percent: None,
                             process_count,
                         });
+                    }
+                }
+            }
+            "SHM_USER" => {
+                if let Some((uid, name, raw, _)) = parse_user_line(value) {
+                    if let Ok(used_mib) = raw.parse::<f64>() {
+                        if used_mib.is_finite() && used_mib > 0.0 {
+                            shm_users.push(ShmUserUsage { uid, name, used_mib });
+                        }
                     }
                 }
             }
@@ -571,6 +593,8 @@ pub fn parse_metric_output(output: &str) -> Result<MetricSnapshot, ServerPulseEr
         cpu_users,
         memory_user_status: parse_status(values.get("MEMORY_USER_STATUS")),
         memory_users,
+        shm_user_status: values.get("SHM_USER_STATUS").map(|_| parse_status(values.get("SHM_USER_STATUS"))),
+        shm_users,
         gpu_query_status: values.get("GPU_QUERY_STATUS").map(|_| parse_status(values.get("GPU_QUERY_STATUS"))),
         gpus,
         disks,
@@ -847,6 +871,8 @@ UPTIME_SECONDS=120
 CPU_USER=1000	alice	20	3
 CPU_USER_STATUS=partial
 MEMORY_USER=1000	alice	512
+SHM_USER=2000	bob	12.5
+SHM_USER_STATUS=partial
 MEMORY_USER_STATUS=ok
 GPUS_BEGIN
 0,NVIDIA RTX 3090,uuid-0,80,4000,24000,55,100,350,50
@@ -888,6 +914,9 @@ GPU_USER_STATUS=ok"#;
         assert_eq!(snapshot.cpu_users[0].process_count, Some(3));
         assert_eq!(snapshot.memory_users[0].percent, Some(25.6));
         assert_eq!(snapshot.memory_users[0].process_count, None);
+        assert_eq!(snapshot.shm_user_status, Some(UserUsageStatus::Partial));
+        assert_eq!(snapshot.shm_users[0].uid, "2000");
+        assert_eq!(snapshot.shm_users[0].used_mib, 12.5);
         assert_eq!(snapshot.gpus[0].name, "NVIDIA RTX 3090");
         assert_eq!(snapshot.gpus[0].user_memory[0].process_count, Some(2));
     }
