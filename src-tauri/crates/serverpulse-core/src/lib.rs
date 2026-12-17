@@ -322,6 +322,8 @@ pub struct MetricSnapshot {
     pub memory_user_status: UserUsageStatus,
     pub memory_users: Vec<MemoryUserUsage>,
     #[serde(default)]
+    pub memory_user_source: Option<String>,
+    #[serde(default)]
     pub shm_user_status: Option<UserUsageStatus>,
     #[serde(default)]
     pub shm_users: Vec<ShmUserUsage>,
@@ -593,6 +595,7 @@ pub fn parse_metric_output(output: &str) -> Result<MetricSnapshot, ServerPulseEr
         cpu_users,
         memory_user_status: parse_status(values.get("MEMORY_USER_STATUS")),
         memory_users,
+        memory_user_source: values.remove("MEMORY_USER_SOURCE"),
         shm_user_status: values.get("SHM_USER_STATUS").map(|_| parse_status(values.get("SHM_USER_STATUS"))),
         shm_users,
         gpu_query_status: values.get("GPU_QUERY_STATUS").map(|_| parse_status(values.get("GPU_QUERY_STATUS"))),
@@ -871,6 +874,7 @@ UPTIME_SECONDS=120
 CPU_USER=1000	alice	20	3
 CPU_USER_STATUS=partial
 MEMORY_USER=1000	alice	512
+MEMORY_USER_SOURCE=cgroup_v2
 SHM_USER=2000	bob	12.5
 SHM_USER_STATUS=partial
 MEMORY_USER_STATUS=ok
@@ -914,6 +918,7 @@ GPU_USER_STATUS=ok"#;
         assert_eq!(snapshot.cpu_users[0].process_count, Some(3));
         assert_eq!(snapshot.memory_users[0].percent, Some(25.6));
         assert_eq!(snapshot.memory_users[0].process_count, None);
+        assert_eq!(snapshot.memory_user_source.as_deref(), Some("cgroup_v2"));
         assert_eq!(snapshot.shm_user_status, Some(UserUsageStatus::Partial));
         assert_eq!(snapshot.shm_users[0].uid, "2000");
         assert_eq!(snapshot.shm_users[0].used_mib, 12.5);

@@ -110,6 +110,21 @@ test('main window MEM metric shows used/total GB', async ({ page }) => {
   await popup.getByRole('button', { name: '进程内存' }).click()
   await expect(popup.locator('.user-popup-status')).toHaveText('完整')
   await expect(popup).not.toContainText('bob')
+  await page.evaluate(() => {
+    const app = (document.querySelector('#app') as any).__vue_app__
+    app.config.globalProperties.$pinia.state.value.monitor.snapshots['srv-0'].memoryUserSource = 'cgroup_v2'
+  })
+  await expect(popup).toContainText('用户内存 · cgroup')
+  await expect(popup.locator('.is-system')).toContainText('91.3 GB')
+  await page.evaluate(() => {
+    const app = (document.querySelector('#app') as any).__vue_app__
+    const snap = app.config.globalProperties.$pinia.state.value.monitor.snapshots['srv-0']
+    snap.memoryUserSource = 'estimate'
+    snap.memoryUsers[0].usedMib = 104726
+  })
+  await expect(popup).toContainText('进程内存 · 估算')
+  await expect(popup.locator('.is-system')).toContainText('超出整机已用')
+  await expect(popup.locator('.is-system')).toContainText('10.0 GB')
 })
 
 test('history page RAM chip shows total memory', async ({ page }) => {

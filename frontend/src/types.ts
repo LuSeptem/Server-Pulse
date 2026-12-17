@@ -91,6 +91,7 @@ export interface MetricSnapshot {
   cpuUsers: CpuUserUsage[]
   memoryUserStatus: UserUsageStatus
   memoryUsers: MemoryUserUsage[]
+  memoryUserSource?: 'process' | 'estimate' | 'cgroup_v1' | 'cgroup_v2' | null
   shmUserStatus?: UserUsageStatus | null
   shmUsers?: { uid: string; name: string; usedMib: number }[]
   gpuQueryStatus?: UserUsageStatus | null

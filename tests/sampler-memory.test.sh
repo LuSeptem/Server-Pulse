@@ -65,7 +65,22 @@ run_sampler() {
     write_process "$fixture" 202 2000 40000 9999 20000
   fi
   mkdir -p "$fixture/shm"
-  sed "s#/proc/#$fixture/proc/#g; s#/dev/shm#$fixture/shm#g" "$repo_root/assets/serverpulse-sample.sh" > "$fixture/sampler.sh"
+  cg="$fixture/cgroup"
+  case "$scenario" in
+    v2|incomplete)
+      mkdir -p "$cg/user.slice/user-1000.slice" "$cg/user.slice/user-2000.slice"
+      printf 'anon 1048576\nfile 99999999\nshmem 524288\n' > "$cg/user.slice/user-1000.slice/memory.stat"
+      printf 'anon 0\nshmem 2097152\n' > "$cg/user.slice/user-2000.slice/memory.stat"
+      if [ "$scenario" = incomplete ]; then mkdir "$cg/user.slice/user-3000.slice"; fi ;;
+    v1|parent)
+      mkdir -p "$cg/memory/user.slice"
+      printf 'total_rss 99999999\ntotal_shmem 0\n' > "$cg/memory/user.slice/memory.stat"
+      if [ "$scenario" = v1 ]; then
+        mkdir "$cg/memory/user.slice/user-1000.slice"
+        printf 'rss 1\ntotal_rss 3145728\ntotal_shmem 1048576\n' > "$cg/memory/user.slice/user-1000.slice/memory.stat"
+      fi ;;
+  esac
+  sed "s#/proc/#$fixture/proc/#g; s#/dev/shm#$fixture/shm#g; s#/sys/fs/cgroup#$cg#g" "$repo_root/assets/serverpulse-sample.sh" > "$fixture/sampler.sh"
 
   timeout() {
     # UID, allocated blocks, device, inode, link count. UID 2000 has no PID.
@@ -86,6 +101,7 @@ run_sampler() {
 }
 
 run_sampler shared
+grep -qx 'MEMORY_USER_SOURCE=estimate' "$test_tmp/shared/output"
 grep -qx 'SHM_USER_STATUS=partial' "$test_tmp/shared/output"
 grep -qx "$(printf 'SHM_USER=2000\tUID 2000\t2.000000000')" "$test_tmp/shared/output"
 grep -qx 'MEM_TOTAL_KIB=131072' "$test_tmp/shared/output"
@@ -107,3 +123,20 @@ grep -qx "$(printf 'MEMORY_USER=1000\tmonitor\t48.828\t2')" "$test_tmp/proportio
 grep -qx 'MEMORY_USER_STATUS=ok' "$test_tmp/proportional/output"
 grep -qx 'MEMORY_USER_FALLBACK=0' "$test_tmp/proportional/output"
 echo 'PASS proportional: all processes attributed by PSS'
+
+run_sampler v2
+grep -qx 'MEMORY_USER_SOURCE=cgroup_v2' "$test_tmp/v2/output"
+grep -qx "$(printf 'MEMORY_USER=1000\tmonitor\t1.500')" "$test_tmp/v2/output"
+grep -qx "$(printf 'MEMORY_USER=2000\tUID 2000\t2.000')" "$test_tmp/v2/output"
+[ "$(grep -c '^MEMORY_USER=' "$test_tmp/v2/output")" = 2 ]
+echo 'PASS v2: anonymous and shmem only, no process double counting'
+run_sampler v1
+grep -qx 'MEMORY_USER_SOURCE=cgroup_v1' "$test_tmp/v1/output"
+grep -qx "$(printf 'MEMORY_USER=1000\tmonitor\t4.000')" "$test_tmp/v1/output"
+echo 'PASS v1: hierarchical counters'
+for scenario in parent incomplete; do
+  run_sampler "$scenario"
+  grep -qx 'MEMORY_USER_SOURCE=process' "$test_tmp/$scenario/output"
+  grep -qx "$(printf 'MEMORY_USER=1000\tmonitor\t48.828\t2')" "$test_tmp/$scenario/output"
+  echo "PASS $scenario: fall back without mixing accounting methods"
+done

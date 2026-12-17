@@ -28,6 +28,8 @@ interface FormattedUserRow {
 }
 
 const showShm = ref(false)
+const memorySource = computed(() => props.target?.kind === 'memory' ? props.snapshot?.memoryUserSource : null)
+const usesSlices = computed(() => memorySource.value === 'cgroup_v2' || memorySource.value === 'cgroup_v1')
 watch(() => props.target, () => { showShm.value = false })
 const shmTotal = computed(() => (props.snapshot?.shmUsers ?? []).reduce((sum, u) => sum + u.usedMib, 0))
 function formatShm(mib: number) {
@@ -186,6 +188,9 @@ const systemRow = computed(() => {
     const totalUsed = props.snapshot.memoryUsedMib || 0
     const totalMem = props.snapshot.memoryTotalMib || 0
     const usersSum = userRows.value.reduce((acc, r) => acc + r.sortValue, 0)
+    if (usersSum > totalUsed) {
+      return { name: '用户合计超出整机已用', displayValue: `${((usersSum - totalUsed) / 1024).toFixed(1)} GB` }
+    }
     const sys = Math.max(0, totalUsed - usersSum)
     const pct = totalMem > 0 ? (sys / totalMem) * 100 : 0
     return {
@@ -209,6 +214,8 @@ const systemRow = computed(() => {
 
 const footnote = computed(() => {
   if (showShm.value) return '/dev/shm 按文件属主统计，与进程内存可能重叠。'
+  if (usesSlices.value) return '按用户 cgroup 统计匿名内存和共享内存，与 SHM 可能重叠。'
+  if (memorySource.value === 'estimate') return '部分进程无法读取 PSS，共享页可能重复计算，请勿累加。'
   if (props.isPinned) {
     return '* 点击服务器卡片任意区域或右上角关闭按钮可解除固定'
   }
@@ -249,7 +256,9 @@ const footnote = computed(() => {
       </header>
 
       <div v-if="target.kind === 'memory'" class="memory-switch">
-        <button type="button" :aria-pressed="!showShm" @click="showShm = false">进程内存</button>
+        <button type="button" :aria-pressed="!showShm" @click="showShm = false">
+          {{ usesSlices ? '用户内存 · cgroup' : memorySource === 'estimate' ? '进程内存 · 估算' : '进程内存' }}
+        </button>
         <button type="button" :aria-pressed="showShm" @click="showShm = true">
           SHM · {{ snapshot?.shmUserStatus === 'ok' ? formatShm(shmTotal) : snapshot?.shmUserStatus === 'partial' ? '部分可用' : '不可用' }}
         </button>
@@ -260,7 +269,7 @@ const footnote = computed(() => {
           {{ statusLabel }}
         </span>
         <span class="user-popup-count">
-          {{ status === 'unavailable' ? '用户明细不可用' : showShm ? `${userRows.length} 位属主 · 已统计 ${formatShm(shmTotal)}` : target?.kind === 'disk'
+          {{ status === 'unavailable' ? '用户明细不可用' : showShm ? `${userRows.length} 位属主 · 已统计 ${formatShm(shmTotal)}` : usesSlices ? `${userRows.length} 个用户分组` : target?.kind === 'disk'
             ? `已扫描 ${userRows.length} 位用户`
             : `${userRows.length} 位用户活跃` }}
         </span>

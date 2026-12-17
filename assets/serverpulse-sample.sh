@@ -48,8 +48,7 @@ snapshot_processes() {
     # Per-user memory uses PSS so pages shared by several processes (shared
     # libraries, /dev/shm model shards, forked workers) are counted once in
     # total. Older kernels without smaps_rollup and processes whose smaps are
-    # unreadable fall back to private anonymous memory, which avoids counting
-    # shared pages again for every process.
+    # unreadable fall back to RssAnon, which can count forked pages repeatedly.
     memory_kib=0
     if [ -n "$page_size" ]; then
       memory_kib=$(( ${22} * page_size / 1024 ))
@@ -66,7 +65,7 @@ snapshot_processes() {
             pss_kib=$smaps_value
             break
           fi
-        done < "$process_dir/smaps_rollup" 2>/dev/null
+        done 2>/dev/null < "$process_dir/smaps_rollup"
       fi
       case "$pss_kib" in
         ''|*[!0-9]*) pss_fallback=$((pss_fallback+1)) ;;
@@ -132,6 +131,50 @@ read_cpu_sample() {
   sampled_idle=$((cpu_idle+cpu_wait))
 }
 
+# Use one accounting hierarchy for the whole sample. Never add process RSS
+# to slice charges. File cache is reclaimable, but tmpfs/shmem is included.
+read_user_slices() {
+  slice_root=$1
+  set --
+  for slice in "$slice_root"/user-[0-9]*.slice; do
+    [ -r "$slice/memory.stat" ] || return 1
+    set -- "$@" "$slice/memory.stat"
+  done
+  [ "$#" -gt 0 ] || return 1
+  awk -v anon_key="$anon_key" -v shm_key="$shm_key" '
+    FNR == 1 {
+      n = split(FILENAME, parts, "/")
+      uid = parts[n-1]
+      sub(/^user-/, "", uid)
+      sub(/\.slice$/, "", uid)
+      if (uid !~ /^[0-9]+$/) exit 1
+    }
+    $1 == anon_key && $2 ~ /^[0-9]+$/ { anon[uid]=$2 }
+    $1 == shm_key && $2 ~ /^[0-9]+$/ { shm[uid]=$2 }
+    END {
+      for (id in anon) {
+        if (!(id in shm)) exit 1
+        count++
+        if (anon[id]+shm[id] > 0) printf "%s %.3f\n", id, (anon[id]+shm[id])/1048576
+      }
+      if (!count || count != ARGC-1) exit 1
+    }' "$@" 2>/dev/null
+}
+
+memory_source=process
+anon_key=anon
+shm_key=shmem
+if slice_rows=$(read_user_slices /sys/fs/cgroup/user.slice); then
+  memory_source=cgroup_v2
+else
+  anon_key=total_rss
+  shm_key=total_shmem
+  if slice_rows=$(read_user_slices /sys/fs/cgroup/memory/user.slice); then
+    memory_source=cgroup_v1
+  fi
+fi
+collect_memory=0
+if [ "$memory_source" = process ]; then collect_memory=1; fi
 page_size=$(getconf PAGESIZE 2>/dev/null || true)
 process_collection=0
 read_cpu_sample
@@ -147,7 +190,7 @@ sleep 0.2
 read_cpu_sample
 total_before_2=$sampled_total
 idle_before_2=$sampled_idle
-if [ "$process_collection" -eq 1 ] && snapshot_processes "$metrics_tmp/processes-2" "$metrics_tmp/skipped-2" 1; then
+if [ "$process_collection" -eq 1 ] && snapshot_processes "$metrics_tmp/processes-2" "$metrics_tmp/skipped-2" "$collect_memory"; then
   process_collection=2
 fi
 read_cpu_sample
@@ -190,13 +233,13 @@ if [ "$process_collection" -eq 2 ] && [ -n "$page_size" ]; then
            delta=$4-first[key];
            if (delta > 0) { cpu[$3]+=delta; cpu_pcount[$3]++ }
          }
-         if ($5 > 0) { memory[$3]+=$5; mem_pcount[$3]++ }
+         if (collect_memory && $5 > 0) { memory[$3]+=$5; mem_pcount[$3]++ }
        }
        END {
          for (uid in cpu) print uid, cpu[uid], (cpu_pcount[uid] > 0 ? cpu_pcount[uid] : 1) > cpu_file;
          for (uid in memory) print uid, memory[uid], (mem_pcount[uid] > 0 ? mem_pcount[uid] : 1) > memory_file
        }' \
-      cpu_file="$metrics_tmp/cpu-users" memory_file="$metrics_tmp/memory-users" \
+      collect_memory="$collect_memory" cpu_file="$metrics_tmp/cpu-users" memory_file="$metrics_tmp/memory-users" \
       "$metrics_tmp/processes-1" "$metrics_tmp/processes-2" 2>/dev/null || process_status=partial
 
   if [ -f "$metrics_tmp/cpu-users" ]; then
@@ -206,7 +249,7 @@ if [ "$process_collection" -eq 2 ] && [ -n "$page_size" ]; then
       printf 'CPU_USER=%s\t%s\t%s\t%s\n' "$user_id" "$(user_name "$user_id")" "$user_percent" "${pcount:-1}"
     done < "$metrics_tmp/cpu-users"
   fi
-  if [ -f "$metrics_tmp/memory-users" ]; then
+  if [ "$memory_source" = process ] && [ -f "$metrics_tmp/memory-users" ]; then
     while read user_id memory_kib pcount; do
       [ -n "$user_id" ] || continue
       user_mib=$(awk -v kib="$memory_kib" 'BEGIN { printf "%.3f", kib/1024 }')
@@ -215,9 +258,17 @@ if [ "$process_collection" -eq 2 ] && [ -n "$page_size" ]; then
   fi
 fi
 memory_status=$process_status
-if [ "$process_status" != unavailable ] && [ "$pss_fallback" -gt 0 ]; then
+if [ "$memory_source" != process ]; then
+  memory_status=ok
+  printf '%s\n' "$slice_rows" | while read -r user_id user_mib; do
+    [ -n "$user_id" ] || continue
+    printf 'MEMORY_USER=%s\t%s\t%s\n' "$user_id" "$(user_name "$user_id")" "$user_mib"
+  done
+elif [ "$process_status" != unavailable ] && [ "$pss_fallback" -gt 0 ]; then
   memory_status=partial
+  memory_source=estimate
 fi
+echo "MEMORY_USER_SOURCE=$memory_source"
 echo "CPU_USER_STATUS=$process_status"
 echo "CPU_USER_SKIPPED=$process_skipped"
 echo "MEMORY_USER_STATUS=$memory_status"
