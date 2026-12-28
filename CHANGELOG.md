@@ -1,18 +1,42 @@
 # Changelog
 
-## Unreleased
+## v2.1.7 — 2026-12-28
 
 ### 中文
 
-- 修复服务器磁盘已满、无法创建采样临时目录时，正常 GPU 卡片全部消失的问题。采样器会尝试可写的临时目录，GPU 基础指标不再依赖临时文件；存在可写目录时，用户占用明细也能继续采集。
-- 修复按用户内存占用因重复汇总共享页而明显高于整机已用内存的问题。用户内存改为按进程 PSS 归因，共享页按映射进程比例分摊；无法读取 PSS 时回退到私有匿名内存并标记为部分可用。整机 MEM 仍按 `MemTotal - MemAvailable` 计算，不可回收的共享/tmpfs 内存计入已用。
-- 修复 Windows 便携版从低完整性（Low integrity）目录继承标签时，启动阶段无法写入 `%LOCALAPPDATA%`，导致 WebView2 初始化失败、主窗口闪现后消失的问题。新增 `scripts/Stage-Portable.ps1`，复制便携版时设置 Medium 完整性标签并校验 SHA-256。
+Windows x64 便携版请下载 `ServerPulse-Portable.exe`。升级前请从托盘退出旧版。使用远程采集代理的用户需重新部署代理，才能启用新版采样器。
+
+#### 新增
+
+- 实时 MEM 弹窗新增 SHM 视图，按文件所有者显示 `/dev/shm` 中的已分配空间。硬链接只统计一次。该数据可能与进程内存重叠，因此单独展示，不计入历史记录。
+
+#### 变更
+
+- 按用户统计内存时优先读取 systemd 用户分组的 cgroup 内存计数器，排除普通文件缓存。无法读取时使用进程 PSS 分摊共享页，必要时回退到匿名驻留内存或 RSS，并标明估算结果。若用户合计超过整机已用内存，弹窗会显示超出量。
+- Windows 监控浮窗不再出现在任务栏和 Alt+Tab 列表中。点击系统托盘图标即可恢复浮窗。托盘图标按系统缩放比例选择尺寸，服务器管理和历史窗口仍保留任务栏按钮。
+
+#### 修复
+
+- 修复服务器临时目录已满时 GPU 卡片消失的问题。采样器会尝试其他可写目录。即使所有临时目录均不可用，仍会更新 GPU 基础指标，并提示用户占用明细不可用。
+- 修复 Windows 便携版继承低完整性标签后无法写入本地数据目录、启动时窗口一闪即逝的问题。打包脚本会为便携版设置中等完整性级别并校验 SHA-256。
 
 ### English
 
-- Fixed readable GPU cards disappearing when a full server filesystem prevents temporary workspace creation. The sampler tries writable fallback directories and collects basic GPU metrics without temporary files; user attribution continues when a writable workspace is available.
-- Fixed per-user memory attribution exceeding whole-machine used memory by counting shared pages once per process. Per-user memory now uses each process's proportional set size (PSS), dividing shared pages across mapping processes; when PSS is unavailable it falls back to private anonymous memory and marks attribution partial. Whole-machine MEM remains `MemTotal - MemAvailable`, which counts unreclaimable shared/tmpfs memory as used.
-- Fixed the Windows portable build inheriting a Low integrity label from its checkout directory, which prevented writes under `%LOCALAPPDATA%`, caused WebView2 initialization to fail, and made the main window flash and disappear. Added `scripts/Stage-Portable.ps1` to set Medium integrity on the portable copy and verify its SHA-256.
+Download `ServerPulse-Portable.exe` for Windows x64. Exit the previous version from the system tray before upgrading. If you use remote agents, redeploy them to enable the updated sampler.
+
+#### Added
+
+- The live MEM popup now includes a SHM view showing allocated space under `/dev/shm` by file owner. Hard links count once. These values can overlap process memory, so they appear separately and are excluded from history.
+
+#### Changed
+
+- Per-user memory now prefers cgroup counters from systemd user slices and excludes ordinary file cache. If those counters are unavailable, the sampler uses process PSS to apportion shared pages. It labels estimates when it falls back to anonymous resident memory or RSS. The popup shows any excess over the host's used memory.
+- On Windows, the monitor stays off the taskbar and out of Alt+Tab. Click the system tray icon to restore it. The tray icon now uses the closest size for the system display scale. SSH Servers and History keep their taskbar buttons.
+
+#### Fixed
+
+- GPU cards no longer disappear when the server's temporary directory is full. The sampler tries other writable directories. If none are available, basic GPU metrics still update and per-user details are marked unavailable.
+- Fixed a Windows startup issue where an inherited Low integrity label blocked writes to local storage and caused the window to disappear immediately. The staging script sets Medium integrity on the portable copy and verifies its SHA-256.
 
 ## v2.1.6 — 2026-10-21
 
