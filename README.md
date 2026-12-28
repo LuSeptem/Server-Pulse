@@ -51,7 +51,7 @@ The detailed migration notes from v1.1.0 to v2.0.0, including compatibility and 
 - Inspect CPU, system memory, and per-GPU VRAM attribution by user (displaying active process counts such as `(x2)` when >= 2); user details are hidden until you hover or click a metric.
 - Watch per-filesystem disk capacity. Per-user disk attribution (daily/on-demand `find`-based scans) is **frozen** in this version for resource use; it is kept behind a code flag for a planned later removal.
 - Dock the window to the left, right, or top edge, adjust its size, background opacity, and refresh interval.
-- Restore, hide, or exit from the system tray without keeping a duplicate taskbar window.
+- On Windows, the main monitor stays off the taskbar and out of Alt+Tab. Use the system tray to restore, hide, or exit. The tray icon uses the closest available size for the system display scale. SSH Servers and History keep their own taskbar buttons.
 - Switch between dark, light, and system themes, and between Chinese, English, and system language.
 - Query minute-level CPU, memory, GPU, VRAM, and temperature history.
 - Choose a retention period from 1–3650 calendar days or **Never clean up**, and move the complete local data root from the History page.

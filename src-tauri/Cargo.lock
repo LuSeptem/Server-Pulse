@@ -2958,6 +2958,7 @@ name = "serverpulse-tauri"
 version = "2.1.6"
 dependencies = [
  "chrono",
+ "ico",
  "serde",
  "serde_json",
  "serverpulse-core",

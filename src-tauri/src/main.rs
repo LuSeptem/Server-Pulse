@@ -2771,6 +2771,9 @@ async fn close_main_window(app: AppHandle) -> Result<(), String> {
         .map_err(to_command_error)
 }
 
+#[cfg(windows)]
+mod windows_tray;
+
 fn setup_tray(app: &mut tauri::App) -> tauri::Result<()> {
     let show = MenuItemBuilder::with_id("show", "Show Server Pulse").build(app)?;
     let hide = MenuItemBuilder::with_id("hide", "Hide to Tray").build(app)?;
@@ -2781,6 +2784,9 @@ fn setup_tray(app: &mut tauri::App) -> tauri::Result<()> {
         .items(&[&show, &hide, &servers, &history, &quit])
         .build()?;
 
+    #[cfg(windows)]
+    let icon_image = windows_tray::tray_icon().or_else(|| app.default_window_icon().cloned());
+    #[cfg(not(windows))]
     let icon_image =
         tauri::image::Image::from_bytes(include_bytes!("../../assets/server-pulse.ico"))
             .ok()
@@ -2861,7 +2867,23 @@ fn main() {
     if run_askpass_child() {
         return;
     }
-    tauri::Builder::default()
+    let context = tauri::generate_context!();
+    let builder = tauri::Builder::default();
+    #[cfg(windows)]
+    let (context, builder) = {
+        // Install the native style before window-state restores visibility.
+        let mut context = context;
+        for window in &mut context.config_mut().app.windows {
+            if window.label == "main" {
+                window.visible = false;
+            }
+        }
+        let plugin = tauri::plugin::Builder::<tauri::Wry>::new("monitor-window")
+            .on_window_ready(windows_tray::configure_monitor)
+            .build();
+        (context, builder.plugin(plugin))
+    };
+    builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_shell::init())
@@ -2933,7 +2955,7 @@ fn main() {
             trigger_disk_scan,
             get_disk_scan_status
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building Server Pulse")
         .run(|app: &tauri::AppHandle, event: tauri::RunEvent| {
             if matches!(event, tauri::RunEvent::Exit) {
