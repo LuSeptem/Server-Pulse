@@ -149,7 +149,7 @@ Each monitored server uses one long-lived SSH collection session. The remote sam
 - **Language**: Chinese, English, or Follow system (Chinese is the current default).
 - **Opacity**: changes only the background opacity; text, status lights, and progress bars remain clear.
 - **Always on top**: the upward-arrow button toggles topmost mode.
-- **Dock**: the edge-arrow button enables left, right, and top edge hiding.
+- **Collapse mode** — use the arrow beside History or right-click the capsule to choose the mini capsule (default), edge hiding or tray only. The choice persists.
 - **Refresh**: enter `1`–`300` seconds, then press Enter or leave the field.
 - **History**: open the usage-history window.
 - **Manage**: open SSH server management.
@@ -158,10 +158,11 @@ Each monitored server uses one long-lived SSH collection session. The remote sam
 ### Move, dock, and tray
 
 - Drag an empty area of the title bar to move the window.
-- Drag the dotted handle in the lower-right corner to resize it; the minimum is approximately 340 × 300.
-- Drag to the left, right, or top edge. After a short delay the window retracts to a narrow edge strip.
-- Move the pointer away from the edge, then touch that edge again to restore it. Keeping the pointer inside the expanded window does not start the retract timer; leaving the whole window does.
-- The `—` button hides the window to the tray; `×` exits. Left-click the tray icon to restore, or right-click for show, hide, and exit.
+- The default startup view is a draggable mini capsule. Drag its left grip, click the counts to expand, or hover for details. Clicking another window collapses the panel in capsule mode. Panel and capsule positions are saved separately.
+- Counts show online/monitored servers and idle/detected GPUs on online monitored servers. Idle requires complete process attribution, no compute processes, utilization below 5% and less than 512 MiB of used VRAM. Missing required data never counts as idle. Amber indicates incomplete connectivity, no online servers or shortcut registration failure.
+- On Windows, `Alt + Shift + S` toggles the panel. Change the letter or disable the shortcut in the collapse menu. If registration fails, use the capsule or tray.
+- In edge mode, drag to the left, right or top edge. Leaving the panel for 800 ms collapses it to a handle 4 physical pixels thick and 80 logical pixels long. Click or hover for 350 ms to expand. Dragging across it does not trigger hover.
+- Use `—` or `Esc` to collapse in the selected mode (nearest supported edge when undocked). Use `×` to exit. Left-click the tray icon to expand or right-click for show, hide and exit.
 
 ### Scrolling
 
@@ -331,7 +332,7 @@ server_monitoring/
 
 **Will a saved password be used by terminal SSH?** No. It is available only to Server Pulse; terminal `ssh` continues to use its own keys, agent, or interactive password flow.
 
-**The window is hidden.** Touch the enabled edge or click the tray icon. If its position is unusable, remove `%LOCALAPPDATA%\\ServerPulse\\settings.json` to restore defaults.
+**The window is hidden.** Click the tray icon or use the configured global shortcut.
 
 **A terminal window appears when launching the application.** Use the generated `ServerPulse-Portable.exe` or `serverpulse-tauri.exe` from Explorer or a shortcut. The release build and its Windows SSH/host-key helper processes use the GUI/no-console configuration; if it was started by typing the command in Windows Terminal, that parent terminal remains open by design.
 

@@ -1,13 +1,38 @@
+use tauri::{Emitter, Manager};
 use windows_sys::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, WPARAM},
     UI::{
+        Input::KeyboardAndMouse::{RegisterHotKey, UnregisterHotKey, MOD_ALT, MOD_NOREPEAT, MOD_SHIFT},
         Shell::{DefSubclassProc, SetWindowSubclass},
         WindowsAndMessaging::{
             GetSystemMetrics, GetWindowLongW, SetWindowLongW, GWL_EXSTYLE, SM_CXSMICON,
-            STYLESTRUCT, WM_STYLECHANGING, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+            STYLESTRUCT, WM_HOTKEY, WM_STYLECHANGING, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
         },
     },
 };
+
+static APP: std::sync::OnceLock<tauri::AppHandle> = std::sync::OnceLock::new();
+const HOTKEY: i32 = 0x5350;
+
+pub async fn configure_shortcut(window: tauri::WebviewWindow, key: String) -> Result<(), String> {
+    if window.label() != "main" || !(key.is_empty() || key.len() == 1 && key.as_bytes()[0].is_ascii_uppercase()) {
+        return Err("Invalid shortcut".into());
+    }
+    let hwnd = window.hwnd().map_err(|e| e.to_string())?.0 as usize;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    window.run_on_main_thread(move || unsafe {
+        // Registration belongs to the thread that owns the monitor HWND.
+        UnregisterHotKey(hwnd as HWND, HOTKEY);
+        let ok = key.is_empty() || RegisterHotKey(hwnd as HWND, HOTKEY,
+            MOD_ALT | MOD_SHIFT | MOD_NOREPEAT, key.as_bytes()[0] as u32) != 0;
+        let _ = tx.send(ok);
+    }).map_err(|e| e.to_string())?;
+    if rx.await.unwrap_or(false) {
+        Ok(())
+    } else {
+        Err("Shortcut unavailable".into())
+    }
+}
 
 fn monitor_style(style: u32) -> u32 {
     (style & !WS_EX_APPWINDOW) | WS_EX_TOOLWINDOW
@@ -23,6 +48,12 @@ unsafe extern "system" fn monitor_proc(
     _id: usize,
     _data: usize,
 ) -> LRESULT {
+    if msg == WM_HOTKEY && wp == HOTKEY as usize {
+        if let Some(app) = APP.get() {
+            let _ = app.emit_to("main", "monitor-toggle", ());
+        }
+        return 0;
+    }
     if msg == WM_STYLECHANGING && wp as i32 == GWL_EXSTYLE {
         // Windows supplies a writable STYLESTRUCT for WM_STYLECHANGING.
         let change = &mut *(lp as *mut STYLESTRUCT);
@@ -36,6 +67,7 @@ pub fn configure_monitor(window: tauri::Window) {
         return;
     }
     if let Ok(hwnd) = window.hwnd() {
+        let _ = APP.set(window.app_handle().clone());
         let hwnd = hwnd.0 as HWND;
         // The window-ready hook runs on the owning UI thread.
         unsafe {

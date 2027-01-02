@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { useMonitorStore } from '../stores/monitor'
-import { useEdgeDocking } from '../composables/useEdgeDocking'
+import { useMonitorWindow } from '../composables/useMonitorWindow'
+import { gpuSummary } from '../monitorWindow'
 import { useUserUsagePopup } from '../composables/useUserUsagePopup'
 import ServerCard from '../components/ServerCard.vue'
 import UserUsagePopup from '../components/UserUsagePopup.vue'
@@ -12,13 +13,6 @@ import { DISK_ATTRIBUTION_FROZEN } from '../diskAttribution'
 const store = useMonitorStore()
 const showIntervalMenu = ref(false)
 const presets = [1, 2, 3, 5, 10, 30, 60]
-
-const {
-  autoHideEnabled,
-  dockSide,
-  isHidden,
-  toggleAutoHide,
-} = useEdgeDocking()
 
 const {
   currentTarget,
@@ -30,6 +24,31 @@ const {
   onPopupMouseEnter,
   onPopupMouseLeave,
 } = useUserUsagePopup()
+
+const { compact, edge, mode, menu, key, failed, windows, select, register,
+  display, hover, cancelReveal, scheduleHide, cancelHide } =
+  useMonitorWindow(() => showIntervalMenu.value || isPinned.value || !!store.hostKeyChallenge)
+watch(compact, small => {
+  if (small) {
+    closePopup(true)
+    showIntervalMenu.value = false
+  }
+})
+const gpu = computed(() => gpuSummary(store.monitoredServers, store.statuses, store.snapshots))
+const modes = { capsule: '迷你状态胶囊', edge: '贴边隐藏', tray: '仅系统托盘' } as const
+const shortcut = computed(() => windows && key.value && !failed.value ? 'Alt + Shift + ' + key.value : '')
+const hint = computed(() => [
+  '在线服务器 ' + store.onlineCount + '/' + store.monitoredServers.length,
+  '空闲 GPU ' + gpu.value.idle + '/' + gpu.value.total,
+  '仅统计在线服务器，要求无计算进程、利用率 < 5%、已用显存 < 512 MiB，数据不完整不计为空闲。',
+  '单击展开 · 拖动左侧手柄移动 · 右键设置', shortcut.value,
+  failed.value ? '快捷键注册失败，请在收起设置中换键' : '',
+].filter(Boolean).join('\n'))
+
+async function settings() {
+  if (compact.value) await display(false)
+  menu.value = !menu.value
+}
 
 const currentSnapshot = computed(() => {
   if (!currentTarget.value) return undefined
@@ -139,24 +158,37 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <section
-    class="widget-window"
-    :class="{
-      'is-docked': dockSide !== 'none',
-      'is-hidden': isHidden,
-      ['dock-' + dockSide]: dockSide !== 'none'
-    }"
+  <button v-if="edge" class="compact-view edge-handle" aria-label="展开监控"
+    @pointerenter="hover" @pointerleave="cancelReveal" @pointerdown="cancelReveal"
+    @click="display(false)" />
+  <div v-else-if="compact" class="compact-view capsule" :title="hint" @contextmenu.prevent="settings">
+    <span class="capsule-grip" @mousedown="startDragging">⠿</span>
+    <button aria-label="展开监控" @click="display(false)">
+      <i :class="{ warning: failed || store.onlineCount < store.monitoredServers.length || !store.onlineCount }" />
+      在线 <strong>{{ store.onlineCount }}/{{ store.monitoredServers.length }}</strong>
+      <span>空闲 GPU</span><strong>{{ gpu.idle }}/{{ gpu.total }}</strong>
+    </button>
+  </div>
+  <section v-else class="widget-window"
     @mousedown="startDragging"
-    @click="showIntervalMenu = false"
+    @mouseenter="cancelHide" @mouseleave="scheduleHide"
+    @click="showIntervalMenu = false; menu = false"
   >
-    <!-- Visual edge dock indicator handle bar -->
-    <div
-      v-if="dockSide !== 'none'"
-      class="edge-dock-indicator"
-      :class="[dockSide, { 'is-hidden': isHidden }]"
-    >
-      <div class="edge-dock-grip" />
-    </div>
+    <aside v-if="menu" class="monitor-options no-drag" @click.stop>
+      <b>窗口收起方式</b>
+      <button v-for="(label, value) in modes" :key="value" :aria-pressed="mode === value"
+        @click="select(value)">{{ label }} <span v-if="mode === value">✓</span></button>
+      <label v-if="windows">全局快捷键
+        <select v-model="key" @change="register">
+          <option value="">关闭</option>
+          <option v-for="letter in 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'" :key="letter" :value="letter">
+            Alt + Shift + {{ letter }}
+          </option>
+        </select>
+      </label>
+      <small v-if="failed">快捷键不可用，请改选其他字母。</small>
+      <button @click="menu = false; store.hideMain()">隐藏到托盘</button>
+    </aside>
 
     <header class="window-header drag-region" data-tauri-drag-region @mousedown="startDragging">
       <div data-tauri-drag-region>
@@ -166,10 +198,10 @@ onUnmounted(() => {
       <div class="header-actions no-drag">
         <button
           class="edge-btn"
-          :class="{ active: autoHideEnabled }"
-          :title="autoHideEnabled ? '贴边自动隐藏：已开启 (点击关闭) / Edge auto-hide: Enabled' : '贴边自动隐藏：已关闭 (点击开启) / Edge auto-hide: Disabled'"
-          aria-label="Toggle edge auto-hide"
-          @click="toggleAutoHide"
+          :class="{ active: menu }"
+          :title="'窗口收起方式 · ' + modes[mode]"
+          aria-label="窗口收起方式"
+          @click.stop="settings"
         >
           <svg
             class="edge-btn-icon"
@@ -204,7 +236,7 @@ onUnmounted(() => {
         </button>
         <button title="History" @click="store.openWindow('history')">History</button>
         <button title="Manage" @click="store.openWindow('manage')">Manage</button>
-        <button title="Hide" @click="store.hideMain()">—</button>
+        <button :title="'收起 · ' + modes[mode] + ' ' + shortcut" @click="display(true)">—</button>
         <button title="Close" aria-label="Close" @click="store.closeMain()">×</button>
       </div>
     </header>

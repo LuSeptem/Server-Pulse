@@ -1,0 +1,219 @@
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { invoke } from '@tauri-apps/api/core'
+import type { UnlistenFn } from '@tauri-apps/api/event'
+import {
+  availableMonitors, currentMonitor, cursorPosition, getCurrentWindow,
+  PhysicalPosition, PhysicalSize, LogicalSize, type Monitor,
+} from '@tauri-apps/api/window'
+import { dock, fit, handle, nearest, type Rect } from '../monitorWindow'
+import { useMonitorStore } from '../stores/monitor'
+
+type Mode = 'capsule' | 'edge' | 'tray'
+const areaOf = ({ workArea: { position, size } }: Monitor): Rect =>
+  ({ x: position.x, y: position.y, width: size.width, height: size.height })
+const save = (key: string, r: Rect) => localStorage.setItem(key, JSON.stringify(r))
+function read(key: string): Rect | undefined {
+  try {
+    const r = JSON.parse(localStorage.getItem(key) ?? 'null')
+    if (r && [r.x, r.y, r.width, r.height].every(Number.isFinite) && r.width > 0 && r.height > 0) return r
+  } catch { /* Discard invalid saved geometry. */ }
+}
+
+export function useMonitorWindow(blocked: () => boolean) {
+  const store = useMonitorStore()
+  const saved = localStorage.getItem('monitor.mode')
+  const mode = ref<Mode>(saved === 'edge' || saved === 'tray' ? saved : 'capsule')
+  const compact = ref(false)
+  const menu = ref(false)
+  const key = ref(localStorage.getItem('monitor.key') ?? 'S')
+  const failed = ref(false)
+  const windows = navigator.userAgent.includes('Windows')
+  const edge = computed(() => compact.value && mode.value === 'edge')
+  const stops: UnlistenFn[] = []
+  let win: ReturnType<typeof getCurrentWindow>
+  let full = read('monitor.panel')
+  let mini = read('monitor.capsule')
+  let changing = false
+  let retract: ReturnType<typeof setTimeout>
+  let reveal: ReturnType<typeof setTimeout>
+  let moved: ReturnType<typeof setTimeout>
+
+  async function register() {
+    if (!windows) return
+    localStorage.setItem('monitor.key', key.value)
+    failed.value = false
+    try {
+      await invoke('configure_shortcut', { key: key.value })
+    } catch { failed.value = true }
+  }
+
+  async function bounds() {
+    // Tauri setSize takes client dimensions. Saving outerSize accumulates the
+    // invisible Windows frame every time the monitor is expanded.
+    const [p, s] = await Promise.all([win.innerPosition(), win.innerSize()])
+    return { x: p.x, y: p.y, width: s.width, height: s.height }
+  }
+
+  async function place(rect: Rect) {
+    const [outer, inner] = await Promise.all([win.outerPosition(), win.innerPosition()])
+    await win.setPosition(new PhysicalPosition(rect.x + outer.x - inner.x, rect.y + outer.y - inner.y))
+  }
+
+  async function monitorFor(rect: Rect) {
+    const monitors = await availableMonitors()
+    const target = monitors.find(m => {
+      const a = areaOf(m)
+      const x = rect.x + rect.width / 2
+      const y = rect.y + rect.height / 2
+      return x >= a.x && x < a.x + a.width && y >= a.y && y < a.y + a.height
+    }) ?? await currentMonitor() ?? monitors[0]
+    return { area: areaOf(target), scale: target.scaleFactor }
+  }
+
+  function remember(r: Rect) {
+    if (!compact.value) {
+      full = r
+      save('monitor.panel', r)
+    } else if (!edge.value) {
+      mini = r
+      save('monitor.capsule', r)
+    }
+  }
+
+  async function display(small: boolean, startup = false) {
+    if (!win || changing || (small && store.hostKeyChallenge)) return
+    changing = true
+    menu.value = false
+    clearTimeout(retract)
+    clearTimeout(reveal)
+    clearTimeout(moved)
+    try {
+      const previous = await bounds()
+      if (!startup) remember(previous)
+      full ??= previous
+      if (small && mode.value === 'tray') {
+        await win.hide()
+        return
+      }
+
+      const capsule = small && mode.value === 'capsule'
+      const { area, scale } = await monitorFor(capsule && mini ? mini : full)
+      let rect = fit({ ...full, width: Math.max(full.width, Math.ceil(320 * scale)),
+        height: Math.max(full.height, Math.ceil(300 * scale)) }, area)
+      if (capsule) {
+        rect = fit({ ...(mini ?? rect), width: Math.round(212 * scale), height: Math.round(36 * scale) }, area)
+      } else if (small) {
+        const { side } = nearest(rect, area)
+        full = dock(rect, area, side)
+        save('monitor.panel', full)
+        rect = handle(full, area, side, scale)
+      }
+      compact.value = small
+      await win.setMinSize(small ? null : new LogicalSize(320, 300))
+      await win.setResizable(!small)
+      await place(rect)
+      await win.setSize(new PhysicalSize(rect.width, rect.height))
+      if (startup || !await win.isVisible()) await win.show()
+      if (!small && !startup) await win.setFocus()
+      if (capsule) remember(rect)
+    } catch (error) {
+      console.error('Monitor layout failed', error)
+      compact.value = false
+      await win.setResizable(true)
+      await win.setMinSize(new LogicalSize(320, 300))
+      await win.setSize(new LogicalSize(440, 620))
+      await win.show()
+    } finally {
+      changing = false
+      if (compact.value && store.hostKeyChallenge) void display(false)
+      else if (!compact.value && mode.value === 'edge') scheduleHide()
+    }
+  }
+
+  function scheduleHide() {
+    clearTimeout(retract)
+    if (!win || compact.value || mode.value !== 'edge' || changing) return
+    retract = setTimeout(async () => {
+      if (compact.value || changing || mode.value !== 'edge' || !await win.isVisible()) return
+      const r = await bounds()
+      const { area, scale } = await monitorFor(r)
+      if (nearest(r, area).distance > 12 * scale) return
+      if (blocked() || menu.value || await invoke('mouse_pressed')) return scheduleHide()
+      const p = await cursorPosition()
+      if (p.x < r.x || p.y < r.y || p.x >= r.x + r.width || p.y >= r.y + r.height) {
+        if (!compact.value && mode.value === 'edge') void display(true)
+      }
+    }, 800)
+  }
+
+  function cancelReveal() { clearTimeout(reveal) }
+  function hover(event: PointerEvent) {
+    cancelReveal()
+    if (event.buttons) return
+    const button = event.currentTarget as HTMLElement
+    reveal = setTimeout(async () => {
+      if (!await invoke('mouse_pressed') && edge.value && button.matches(':hover')) void display(false)
+    }, 350)
+  }
+
+  function layoutChanged() {
+    clearTimeout(moved)
+    if (changing || edge.value) return
+    moved = setTimeout(async () => {
+      if (changing || edge.value) return
+      const r = await bounds()
+      if (changing || edge.value) return
+      remember(r)
+      if (compact.value || mode.value === 'edge') {
+        const { area, scale } = await monitorFor(r)
+        const { side, distance } = nearest(r, area)
+        if (distance > 0 && distance <= 12 * scale && !changing && !await invoke('mouse_pressed')) {
+          await place(dock(r, area, side))
+        }
+        scheduleHide()
+      }
+    }, 180)
+  }
+
+  function select(value: Mode) {
+    mode.value = value
+    localStorage.setItem('monitor.mode', value)
+    menu.value = false
+    scheduleHide()
+  }
+
+  function escape(e: KeyboardEvent) {
+    if (e.key !== 'Escape' || e.repeat || compact.value || e.defaultPrevented) return
+    if (menu.value) menu.value = false
+    else if (!blocked()) void display(true)
+  }
+
+  watch(() => store.hostKeyChallenge, challenge => {
+    if (challenge) void display(false)
+  })
+
+  onMounted(async () => {
+    try { win = getCurrentWindow() } catch { return }
+    window.addEventListener('keydown', escape)
+    stops.push(await win.listen('monitor-show', () => display(false)))
+    stops.push(await win.listen('monitor-toggle', async () => display(!compact.value && await win.isVisible())))
+    stops.push(await win.onMoved(layoutChanged), await win.onResized(layoutChanged))
+    stops.push(await win.onFocusChanged(async ({ payload }) => {
+      if (!payload && mode.value === 'capsule' && !compact.value && !menu.value && !blocked()
+          && await win.isVisible() && !await win.isFocused()) {
+        void display(true)
+      }
+    }))
+    await register()
+    await display(mode.value === 'capsule' && !store.hostKeyChallenge, true)
+  })
+  onUnmounted(() => {
+    clearTimeout(retract)
+    clearTimeout(reveal)
+    clearTimeout(moved)
+    stops.forEach(stop => stop())
+    window.removeEventListener('keydown', escape)
+  })
+  return { compact, edge, mode, menu, key, failed, windows, select, register,
+    display, hover, cancelReveal, scheduleHide, cancelHide: () => clearTimeout(retract) }
+}
