@@ -27,10 +27,10 @@ describe('capsule', () => {
 describe('edge hit area on a secondary monitor', () => {
   const area = { x: -1920, y: 40, width: 1920, height: 1040 }
   const panel = { x: -441, y: 100, width: 440, height: 620 }
-  it('keeps a four-pixel handle inside the selected work area', () => {
+  it('scales both dimensions and keeps the grip inside the selected work area', () => {
     expect(nearest(panel, area)).toEqual({ side: 'right', distance: 1 })
-    expect(handle(panel, area, 'right', 1)).toEqual({ x: -4, y: 370, width: 4, height: 80 })
-    expect(handle(panel, area, 'left', 1)).toEqual({ x: -1920, y: 370, width: 4, height: 80 })
-    expect(handle(panel, area, 'top', 1.5)).toEqual({ x: -281, y: 40, width: 120, height: 4 })
+    expect(handle(panel, area, 'right', 1)).toEqual({ x: -10, y: 370, width: 10, height: 80 })
+    expect(handle(panel, area, 'left', 1)).toEqual({ x: -1920, y: 370, width: 10, height: 80 })
+    expect(handle(panel, area, 'top', 1.75)).toEqual({ x: -291, y: 40, width: 140, height: 18 })
   })
 })

@@ -124,7 +124,24 @@ body:has(.widget-window) {
   padding: 0;
   user-select: none;
 }
-button.edge-handle { background: #41d699; border: none; border-radius: 5px; }
+button.edge-handle {
+  display: grid;
+  place-items: center;
+  background: #53e6a9;
+  border: 1px solid #103e31;
+  border-radius: 5px;
+}
+button.edge-handle::before {
+  content: "";
+  width: min(40vw, 40vh);
+  height: min(40vw, 40vh);
+  border-radius: 50%;
+  background: #103e31;
+  box-shadow: -10px 0 #103e31, 10px 0 #103e31;
+}
+@media (orientation: portrait) {
+  button.edge-handle::before { box-shadow: 0 -10px #103e31, 0 10px #103e31; }
+}
 button.edge-handle:hover { background: #a3ffda; }
 .capsule {
   display: flex;

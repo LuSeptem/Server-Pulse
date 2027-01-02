@@ -26,7 +26,7 @@ const {
 } = useUserUsagePopup()
 
 const { compact, edge, mode, menu, key, failed, windows, select, register,
-  display, hover, cancelReveal, scheduleHide, cancelHide } =
+  display, hover, cancelReveal, leavePanel, cancelHide } =
   useMonitorWindow(() => showIntervalMenu.value || isPinned.value || !!store.hostKeyChallenge)
 watch(compact, small => {
   if (small) {
@@ -171,7 +171,7 @@ onUnmounted(() => {
   </div>
   <section v-else class="widget-window"
     @mousedown="startDragging"
-    @mouseenter="cancelHide" @mouseleave="scheduleHide"
+    @mouseenter="cancelHide" @mouseleave="leavePanel"
     @click="showIntervalMenu = false; menu = false"
   >
     <aside v-if="menu" class="monitor-options no-drag" @click.stop>

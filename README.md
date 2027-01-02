@@ -161,7 +161,7 @@ Each monitored server uses one long-lived SSH collection session. The remote sam
 - The default startup view is a draggable mini capsule. Drag its left grip, click the counts to expand, or hover for details. The panel opens at the capsule on its current display and shifts inward to fit the work area. Clicking another window returns the capsule to its last position.
 - Counts show online/monitored servers and idle/detected GPUs on online monitored servers. Idle requires complete process attribution, no compute processes, utilization below 5% and less than 512 MiB of used VRAM. Missing required data never counts as idle. Amber indicates incomplete connectivity, no online servers or shortcut registration failure.
 - On Windows, `Alt + Shift + S` toggles the panel. Change the letter or disable the shortcut in the collapse menu. If registration fails, use the capsule or tray.
-- In edge mode, drag to the left, right or top edge. Leaving the panel for 800 ms collapses it to a handle 4 physical pixels thick and 80 logical pixels long. Click or hover for 350 ms to expand. Dragging across it does not trigger hover.
+- In edge mode, drag to the left, right or top edge. Leaving the panel for 800 ms collapses it to a green grip measuring 10 × 80 logical pixels, scaled to the display. Click or hover for 350 ms to expand. Dragging across it does not trigger hover. If you lose sight of the grip, click the tray icon or use the shortcut. The panel stays open until the pointer enters and leaves it.
 - Use `—` or `Esc` to collapse in the selected mode (nearest supported edge when undocked). Use `×` to exit. Left-click the tray icon to expand or right-click for show, hide and exit.
 
 ### Scrolling

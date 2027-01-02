@@ -50,8 +50,9 @@ export function dock(rect: Rect, area: Rect, side: Side) {
 
 export function handle(rect: Rect, area: Rect, side: Side, scale: number) {
   const length = Math.round(80 * scale)
-  const width = side === 'top' ? length : 4
-  const height = side === 'top' ? 4 : length
+  const thickness = Math.round(10 * scale)
+  const width = side === 'top' ? length : thickness
+  const height = side === 'top' ? thickness : length
   return dock({
     x: Math.round(rect.x + (rect.width - width) / 2),
     y: Math.round(rect.y + (rect.height - height) / 2),

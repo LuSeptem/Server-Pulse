@@ -25,6 +25,7 @@ test('capsule, keyboard toggle, edge dwell and tray restore', async ({ page }) =
             case 'plugin:window|outer_position': return { x: pos.x - 12, y: pos.y }
             case 'plugin:window|inner_position': return pos
             case 'plugin:window|inner_size': return size
+            case 'plugin:window|cursor_position': return { x: 500, y: 500 }
             case 'plugin:window|set_position': {
               const { x, y } = args.value.toPhysical(1)
               pos = { x: x + 12, y }
@@ -83,7 +84,17 @@ test('capsule, keyboard toggle, edge dwell and tray restore', async ({ page }) =
   await page.getByText('贴边隐藏').click()
   await page.keyboard.press('Escape')
   await expect(handle).toBeVisible()
-  await page.addStyleTag({ content: '.edge-handle { width: 4px; height: 80px }' })
+  await expect.poll(geometry).toEqual({ x: -10, y: 730, width: 10, height: 80 })
+  await page.addStyleTag({ content: '.edge-handle { width: 10px; height: 80px }' })
+  for (const event of ['monitor-show', 'monitor-toggle']) {
+    await page.evaluate(name => (window as any).fire(name), event)
+    await expect(panel).toBeVisible()
+    await page.waitForTimeout(1100)
+    await expect(panel).toBeVisible()
+    await panel.dispatchEvent('mouseenter')
+    await panel.dispatchEvent('mouseleave')
+    await expect(handle).toBeVisible()
+  }
   await handle.hover()
   await page.waitForTimeout(100)
   await page.mouse.move(200, 200)

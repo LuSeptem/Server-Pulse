@@ -34,6 +34,7 @@ export function useMonitorWindow(blocked: () => boolean) {
   let full = read('monitor.panel')
   let mini = read('monitor.capsule')
   let changing = false
+  let waitForPanelExit = false
   let retract: ReturnType<typeof setTimeout>
   let reveal: ReturnType<typeof setTimeout>
   let moved: ReturnType<typeof setTimeout>
@@ -80,9 +81,12 @@ export function useMonitorWindow(blocked: () => boolean) {
     }
   }
 
-  async function display(small: boolean, startup = false) {
+  async function display(small: boolean, source: 'panel' | 'startup' | 'restore' = 'panel') {
     if (!win || changing || (small && store.hostKeyChallenge)) return
+    const startup = source === 'startup'
     changing = true
+    // A tray or keyboard restore can leave the pointer on another display.
+    waitForPanelExit = source === 'restore' && !small && mode.value === 'edge'
     menu.value = false
     clearTimeout(retract)
     clearTimeout(reveal)
@@ -138,7 +142,7 @@ export function useMonitorWindow(blocked: () => boolean) {
 
   function scheduleHide() {
     clearTimeout(retract)
-    if (!win || compact.value || mode.value !== 'edge' || changing) return
+    if (!win || compact.value || mode.value !== 'edge' || changing || waitForPanelExit) return
     retract = setTimeout(async () => {
       if (compact.value || changing || mode.value !== 'edge' || !await win.isVisible()) return
       const r = await bounds()
@@ -147,7 +151,7 @@ export function useMonitorWindow(blocked: () => boolean) {
       if (blocked() || menu.value || await invoke('mouse_pressed')) return scheduleHide()
       const p = await cursorPosition()
       if (p.x < r.x || p.y < r.y || p.x >= r.x + r.width || p.y >= r.y + r.height) {
-        if (!compact.value && mode.value === 'edge') void display(true)
+        if (!compact.value && mode.value === 'edge' && !waitForPanelExit) void display(true)
       }
     }, 800)
   }
@@ -182,6 +186,7 @@ export function useMonitorWindow(blocked: () => boolean) {
   }
 
   function select(value: Mode) {
+    waitForPanelExit = false
     mode.value = value
     localStorage.setItem('monitor.mode', value)
     menu.value = false
@@ -201,8 +206,8 @@ export function useMonitorWindow(blocked: () => boolean) {
   onMounted(async () => {
     try { win = getCurrentWindow() } catch { return }
     window.addEventListener('keydown', escape)
-    stops.push(await win.listen('monitor-show', () => display(false)))
-    stops.push(await win.listen('monitor-toggle', async () => display(!compact.value && await win.isVisible())))
+    stops.push(await win.listen('monitor-show', () => display(false, 'restore')))
+    stops.push(await win.listen('monitor-toggle', async () => display(!compact.value && await win.isVisible(), 'restore')))
     stops.push(await win.onMoved(layoutChanged), await win.onResized(layoutChanged))
     stops.push(await win.onFocusChanged(async ({ payload }) => {
       if (!payload && mode.value === 'capsule' && !compact.value && !menu.value && !blocked()
@@ -211,7 +216,7 @@ export function useMonitorWindow(blocked: () => boolean) {
       }
     }))
     await register()
-    await display(mode.value === 'capsule' && !store.hostKeyChallenge, true)
+    await display(mode.value === 'capsule' && !store.hostKeyChallenge, 'startup')
   })
   onUnmounted(() => {
     clearTimeout(retract)
@@ -220,6 +225,12 @@ export function useMonitorWindow(blocked: () => boolean) {
     stops.forEach(stop => stop())
     window.removeEventListener('keydown', escape)
   })
+  function leavePanel() {
+    if (changing) return
+    waitForPanelExit = false
+    scheduleHide()
+  }
+
   return { compact, edge, mode, menu, key, failed, windows, select, register,
-    display, hover, cancelReveal, scheduleHide, cancelHide: () => clearTimeout(retract) }
+    display, hover, cancelReveal, leavePanel, cancelHide: () => clearTimeout(retract) }
 }
