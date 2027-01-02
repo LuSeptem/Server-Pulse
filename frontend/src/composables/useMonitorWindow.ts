@@ -113,7 +113,7 @@ export function useMonitorWindow(blocked: () => boolean) {
       if (capsule) {
         rect = fit({ ...anchor, width: Math.round(212 * scale), height: Math.round(36 * scale) }, area)
       } else if (small) {
-        const { side } = nearest(rect, area)
+        const { side } = nearest(anchor, area)
         full = dock(rect, area, side)
         save('monitor.panel', full)
         rect = handle(full, area, side, scale)
@@ -169,19 +169,29 @@ export function useMonitorWindow(blocked: () => boolean) {
   function layoutChanged() {
     clearTimeout(moved)
     if (changing || edge.value) return
+    clearTimeout(retract)
     moved = setTimeout(async () => {
       if (changing || edge.value) return
+      // Windows may send the last move before the user releases the button.
+      // Re-read the final bounds on release instead of saving a partial drag.
+      if ((compact.value || mode.value === 'edge') && await invoke('mouse_pressed')) {
+        layoutChanged()
+        return
+      }
       const r = await bounds()
       if (changing || edge.value) return
-      remember(r)
-      if (compact.value || mode.value === 'edge') {
-        const { area, scale } = await monitorFor(r)
-        const { side, distance } = nearest(r, area)
-        if (distance > 0 && distance <= 12 * scale && !changing && !await invoke('mouse_pressed')) {
-          await place(dock(r, area, side))
-        }
-        scheduleHide()
+      if (full && (r.x !== full.x || r.y !== full.y)) waitForPanelExit = false
+      if (!compact.value && mode.value !== 'edge') {
+        remember(r)
+        return
       }
+      const { area, scale } = await monitorFor(r)
+      if (changing || edge.value) return
+      const { side, distance } = nearest(r, area)
+      const target = distance <= 12 * scale ? dock(r, area, side) : r
+      remember(target)
+      if (target.x !== r.x || target.y !== r.y) await place(target)
+      scheduleHide()
     }, 180)
   }
 

@@ -5,12 +5,19 @@ test('capsule, keyboard toggle, edge dwell and tray restore', async ({ page }) =
     const callbacks: Function[] = []
     const events: Record<string, number> = {}
     let visible = true
+    let pressed = false
     const workArea = { position: { x: 0, y: 0 }, size: { width: 1920, height: 1080 } }
     const monitor = { ...workArea, workArea, scaleFactor: 1 }
     const left = { ...workArea, position: { x: -1920, y: 0 } }
     let pos = { x: 100, y: 80 }
     let size = { width: 440, height: 620 }
     Object.assign(window, {
+      dragTo: (x: number) => {
+        pressed = true
+        pos = { x, y: 150 }
+        callbacks[events['tauri://move']]({ payload: pos })
+      },
+      release: () => { pressed = false },
       moveCapsule: (x: number, y: number) => { pos = { x, y } },
       geometry: () => ({ ...pos, width: size.width, height: size.height }),
       fire: (event: string) => callbacks[events[event]]({ payload: null }),
@@ -20,6 +27,7 @@ test('capsule, keyboard toggle, edge dwell and tray restore', async ({ page }) =
         transformCallback(callback: Function) { return callbacks.push(callback) - 1 },
         invoke: async (cmd: string, args: any) => {
           switch (cmd) {
+            case 'mouse_pressed': return pressed
             case 'plugin:event|listen': return events[args.event] = args.handler
             case 'plugin:window|available_monitors': return [monitor, { ...left, workArea: left, scaleFactor: 1 }]
             case 'plugin:window|outer_position': return { x: pos.x - 12, y: pos.y }
@@ -82,6 +90,18 @@ test('capsule, keyboard toggle, edge dwell and tray restore', async ({ page }) =
   await toggle()
   await page.locator('.edge-btn').click()
   await page.getByText('贴边隐藏').click()
+  // Pause at the end of the drag. Releasing does not send another move.
+  for (const [x, snappedX, gripX] of [[1580, 1480, 1908], [-2020, -1920, -1920]]) {
+    await page.evaluate(x => (window as any).dragTo(x), x)
+    await page.waitForTimeout(320)
+    expect((await geometry()).x).toBe(x)
+    await page.evaluate(() => (window as any).release())
+    await expect.poll(geometry).toEqual({ x: snappedX, y: 150, width: 440, height: 620 })
+    await expect.poll(geometry).toEqual({ x: gripX, y: 419, width: 12, height: 82 })
+    await toggle()
+    await expect.poll(geometry).toEqual({ x: snappedX, y: 150, width: 440, height: 620 })
+  }
+  await page.evaluate(() => (window as any).moveCapsule(-440, 460))
   await page.keyboard.press('Escape')
   await expect(handle).toBeVisible()
   await expect.poll(geometry).toEqual({ x: -12, y: 729, width: 12, height: 82 })

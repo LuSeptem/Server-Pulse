@@ -32,10 +32,12 @@ export function fit(rect: Rect, area: Rect): Rect {
 }
 
 export function nearest(rect: Rect, area: Rect) {
+  // A negative gap means the drag passed the edge, which still counts as
+  // reaching it. The caller selects the monitor before comparing gaps.
   const distances: Record<Side, number> = {
-    left: Math.abs(rect.x - area.x),
-    right: Math.abs(area.x + area.width - rect.x - rect.width),
-    top: Math.abs(rect.y - area.y),
+    left: rect.x - area.x,
+    right: area.x + area.width - rect.x - rect.width,
+    top: rect.y - area.y,
   }
   const [side, distance] = Object.entries(distances).sort((a, b) => a[1] - b[1])[0]
   return { side: side as Side, distance }
