@@ -84,8 +84,16 @@ test('capsule, keyboard toggle, edge dwell and tray restore', async ({ page }) =
   await page.getByText('贴边隐藏').click()
   await page.keyboard.press('Escape')
   await expect(handle).toBeVisible()
-  await expect.poll(geometry).toEqual({ x: -10, y: 730, width: 10, height: 80 })
-  await page.addStyleTag({ content: '.edge-handle { width: 10px; height: 80px }' })
+  await expect.poll(geometry).toEqual({ x: -12, y: 729, width: 12, height: 82 })
+  for (const [width, height] of [[82, 12], [12, 82]]) {
+    await page.setViewportSize({ width, height })
+    await expect.poll(() => handle.locator('span').boundingBox()).toEqual({
+      x: 1, y: 1, width: width - 2, height: height - 2,
+    })
+    await expect(handle).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  }
+  await page.setViewportSize({ width: 440, height: 620 })
+  await page.addStyleTag({ content: '.edge-handle { width: 12px; height: 82px }' })
   for (const event of ['monitor-show', 'monitor-toggle']) {
     await page.evaluate(name => (window as any).fire(name), event)
     await expect(panel).toBeVisible()

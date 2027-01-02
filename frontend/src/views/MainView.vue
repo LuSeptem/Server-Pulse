@@ -160,7 +160,9 @@ onUnmounted(() => {
 <template>
   <button v-if="edge" class="compact-view edge-handle" aria-label="展开监控"
     @pointerenter="hover" @pointerleave="cancelReveal" @pointerdown="cancelReveal"
-    @click="display(false)" />
+    @click="display(false)">
+    <span aria-hidden="true" />
+  </button>
   <div v-else-if="compact" class="compact-view capsule" :title="hint" @contextmenu.prevent="settings">
     <span class="capsule-grip" @mousedown="startDragging">⠿</span>
     <button aria-label="展开监控" @click="display(false)">

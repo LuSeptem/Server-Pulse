@@ -125,24 +125,36 @@ body:has(.widget-window) {
   user-select: none;
 }
 button.edge-handle {
+  /* The entire window remains clickable, including the transparent rim. */
+  display: block;
+  padding: 1px;
+  background: transparent;
+  border: 0;
+  transform: none;
+}
+.edge-handle span {
   display: grid;
   place-items: center;
+  width: 80px;
+  height: 10px;
+  pointer-events: none;
   background: #53e6a9;
   border: 1px solid #103e31;
   border-radius: 5px;
 }
-button.edge-handle::before {
+.edge-handle span::before {
   content: "";
-  width: min(40vw, 40vh);
-  height: min(40vw, 40vh);
+  width: 4px;
+  height: 4px;
   border-radius: 50%;
   background: #103e31;
   box-shadow: -10px 0 #103e31, 10px 0 #103e31;
 }
 @media (orientation: portrait) {
-  button.edge-handle::before { box-shadow: 0 -10px #103e31, 0 10px #103e31; }
+  .edge-handle span { width: 10px; height: 80px; }
+  .edge-handle span::before { box-shadow: 0 -10px #103e31, 0 10px #103e31; }
 }
-button.edge-handle:hover { background: #a3ffda; }
+.edge-handle:hover span { background: #a3ffda; }
 .capsule {
   display: flex;
   align-items: center;

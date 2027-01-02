@@ -49,8 +49,10 @@ export function dock(rect: Rect, area: Rect, side: Side) {
 }
 
 export function handle(rect: Rect, area: Rect, side: Side, scale: number) {
-  const length = Math.round(80 * scale)
-  const thickness = Math.round(10 * scale)
+  // Keep one logical pixel around the painted grip on every side. WebView2
+  // can round its viewport up beyond the native client area at fractional DPI.
+  const length = Math.round(82 * scale)
+  const thickness = Math.round(12 * scale)
   const width = side === 'top' ? length : thickness
   const height = side === 'top' ? thickness : length
   return dock({

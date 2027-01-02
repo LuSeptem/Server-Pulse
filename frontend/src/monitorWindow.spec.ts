@@ -29,8 +29,10 @@ describe('edge hit area on a secondary monitor', () => {
   const panel = { x: -441, y: 100, width: 440, height: 620 }
   it('scales both dimensions and keeps the grip inside the selected work area', () => {
     expect(nearest(panel, area)).toEqual({ side: 'right', distance: 1 })
-    expect(handle(panel, area, 'right', 1)).toEqual({ x: -10, y: 370, width: 10, height: 80 })
-    expect(handle(panel, area, 'left', 1)).toEqual({ x: -1920, y: 370, width: 10, height: 80 })
-    expect(handle(panel, area, 'top', 1.75)).toEqual({ x: -291, y: 40, width: 140, height: 18 })
+    expect(handle(panel, area, 'right', 1)).toEqual({ x: -12, y: 369, width: 12, height: 82 })
+    expect(handle(panel, area, 'left', 1)).toEqual({ x: -1920, y: 369, width: 12, height: 82 })
+    expect(handle(panel, area, 'top', 1.75)).toEqual({ x: -293, y: 40, width: 144, height: 21 })
+    expect(handle(panel, area, 'left', 1.75)).toEqual({ x: -1920, y: 338, width: 21, height: 144 })
+    expect(handle(panel, area, 'right', 1.75)).toEqual({ x: -21, y: 338, width: 21, height: 144 })
   })
 })
