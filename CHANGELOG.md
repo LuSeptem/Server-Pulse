@@ -1,5 +1,45 @@
 # Changelog
 
+## v2.1.8 — 2027-01-02
+
+### 中文
+
+Windows x64 用户请下载 `ServerPulse-Portable.exe`，升级前从系统托盘退出旧版。本次更新仅涉及桌面端，无需重新部署远程采集代理。
+
+#### 新增
+
+- 默认启动为迷你状态胶囊，显示在线服务器数和空闲 GPU 数。拖动左侧手柄移动胶囊，单击数字展开，右键选择胶囊、贴边隐藏或仅系统托盘。
+- Windows 默认使用 `Alt + Shift + S` 展开或收起面板。可更换末尾字母或关闭快捷键。按 `Esc` 可收起面板。
+
+#### 变更
+
+- 空闲 GPU 仅统计已监控且在线的服务器。显卡须满足进程归属查询完整、无计算进程、利用率低于 5% 且已用显存低于 512 MiB。缺少必要指标的显卡不计为空闲。
+- 展开面板采用透明圆角。贴边时，鼠标离开面板 800 毫秒后收起为绿色把手。单击或连续悬停 350 毫秒展开，按住鼠标拖动经过时不会触发悬停展开。
+
+#### 修复
+
+- 面板跟随胶囊当前位置展开，靠近边缘时自动向内调整。修复高缩放比例下反复展开导致窗口变大、把手难以看清及边框被裁切的问题。
+- 拖过左右边界或停顿后松手仍可吸附。通过托盘或快捷键唤出贴边面板后，鼠标进入面板再离开才会自动收起。
+
+### English
+
+Download `ServerPulse-Portable.exe` for Windows x64. Exit the previous version from the system tray before upgrading. This desktop-only update requires no remote agent redeployment.
+
+#### Added
+
+- The new default mini capsule shows online server and idle GPU counts. Drag the left grip to move it, click the counts to expand, or right-click to choose capsule, edge hiding or tray-only mode.
+- On Windows, `Alt + Shift + S` toggles the panel. Change the final letter or disable the shortcut in the menu. Press `Esc` to collapse.
+
+#### Changed
+
+- Idle GPU counts cover online monitored servers only. A GPU qualifies when process attribution is complete, no compute processes are present, utilization is below 5% and VRAM usage is below 512 MiB. Missing required metrics exclude a GPU from the idle count.
+- The expanded panel has transparent rounded corners. In edge mode, leaving the panel for 800 ms collapses it to a green grip. Click or hover for 350 ms to expand. Dragging across the grip does not trigger expansion.
+
+#### Fixed
+
+- The panel opens at the capsule’s current position and shifts inward near screen edges. Fixed panel growth after repeated expansion, hard-to-see grips and clipped borders at high display scales.
+- The panel now snaps into place even after dragging past either side or pausing before release. After a tray or shortcut restore, automatic hiding waits until the pointer enters and leaves the panel.
+
 ## v2.1.7 — 2026-12-28
 
 ### 中文
