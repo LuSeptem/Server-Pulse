@@ -7,7 +7,12 @@ test('capsule, keyboard toggle, edge dwell and tray restore', async ({ page }) =
     let visible = true
     const workArea = { position: { x: 0, y: 0 }, size: { width: 1920, height: 1080 } }
     const monitor = { ...workArea, workArea, scaleFactor: 1 }
+    const left = { ...workArea, position: { x: -1920, y: 0 } }
+    let pos = { x: 100, y: 80 }
+    let size = { width: 440, height: 620 }
     Object.assign(window, {
+      moveCapsule: (x: number, y: number) => { pos = { x, y } },
+      geometry: () => ({ ...pos, width: size.width, height: size.height }),
       fire: (event: string) => callbacks[events[event]]({ payload: null }),
       monitorVisible: () => visible,
       __TAURI_INTERNALS__: {
@@ -16,10 +21,16 @@ test('capsule, keyboard toggle, edge dwell and tray restore', async ({ page }) =
         invoke: async (cmd: string, args: any) => {
           switch (cmd) {
             case 'plugin:event|listen': return events[args.event] = args.handler
-            case 'plugin:window|available_monitors': return [monitor]
-            case 'plugin:window|outer_position': return { x: 88, y: 80 }
-            case 'plugin:window|inner_position': return { x: 100, y: 80 }
-            case 'plugin:window|inner_size': return { width: 440, height: 620 }
+            case 'plugin:window|available_monitors': return [monitor, { ...left, workArea: left, scaleFactor: 1 }]
+            case 'plugin:window|outer_position': return { x: pos.x - 12, y: pos.y }
+            case 'plugin:window|inner_position': return pos
+            case 'plugin:window|inner_size': return size
+            case 'plugin:window|set_position': {
+              const { x, y } = args.value.toPhysical(1)
+              pos = { x: x + 12, y }
+              break
+            }
+            case 'plugin:window|set_size': size = args.value.toPhysical(1); break
             case 'plugin:window|is_visible': return visible
             case 'plugin:window|hide': visible = false; break
             case 'plugin:window|show': visible = true; break
@@ -38,10 +49,20 @@ test('capsule, keyboard toggle, edge dwell and tray restore', async ({ page }) =
   await capsule.hover()
   await page.waitForTimeout(450)
   await expect(capsule).toBeVisible()
+  const geometry = () => page.evaluate(() => (window as any).geometry())
+  // Expand immediately, before a debounced move notification could save the position.
+  await page.evaluate(() => (window as any).moveCapsule(640, 250))
   await toggle()
   await expect(panel).toBeVisible()
+  await expect.poll(geometry).toEqual({ x: 640, y: 250, width: 440, height: 620 })
   await toggle()
+  await expect(capsule).toBeVisible()
+  await page.evaluate(() => (window as any).moveCapsule(-212, 1044))
   await capsule.locator('button').click()
+  await expect.poll(geometry).toEqual({ x: -440, y: 460, width: 440, height: 620 })
+  await toggle()
+  await expect.poll(geometry).toEqual({ x: -212, y: 1044, width: 212, height: 36 })
+  await toggle()
   await page.locator('.edge-btn').click()
   await page.getByText('贴边隐藏').click()
   await page.keyboard.press('Escape')

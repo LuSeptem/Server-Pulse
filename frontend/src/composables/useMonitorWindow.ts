@@ -97,11 +97,17 @@ export function useMonitorWindow(blocked: () => boolean) {
       }
 
       const capsule = small && mode.value === 'capsule'
-      const { area, scale } = await monitorFor(capsule && mini ? mini : full)
-      let rect = fit({ ...full, width: Math.max(full.width, Math.ceil(320 * scale)),
-        height: Math.max(full.height, Math.ceil(300 * scale)) }, area)
+      // Read the live capsule bounds before resizing, even if its move event
+      // hasn't been saved yet. Keep its anchor when the panel must shift inward.
+      const anchor = capsule ? mini ?? full : compact.value && !edge.value ? previous : full
+      const { area, scale } = await monitorFor(anchor)
+      let rect = fit({
+        x: anchor.x, y: anchor.y,
+        width: Math.min(area.width, Math.max(full.width, Math.ceil(320 * scale))),
+        height: Math.min(area.height, Math.max(full.height, Math.ceil(300 * scale))),
+      }, area)
       if (capsule) {
-        rect = fit({ ...(mini ?? rect), width: Math.round(212 * scale), height: Math.round(36 * scale) }, area)
+        rect = fit({ ...anchor, width: Math.round(212 * scale), height: Math.round(36 * scale) }, area)
       } else if (small) {
         const { side } = nearest(rect, area)
         full = dock(rect, area, side)
@@ -115,7 +121,7 @@ export function useMonitorWindow(blocked: () => boolean) {
       await win.setSize(new PhysicalSize(rect.width, rect.height))
       if (startup || !await win.isVisible()) await win.show()
       if (!small && !startup) await win.setFocus()
-      if (capsule) remember(rect)
+      if (!edge.value) remember(rect)
     } catch (error) {
       console.error('Monitor layout failed', error)
       compact.value = false
