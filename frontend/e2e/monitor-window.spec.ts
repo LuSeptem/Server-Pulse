@@ -55,6 +55,22 @@ test('capsule, keyboard toggle, edge dwell and tray restore', async ({ page }) =
   await toggle()
   await expect(panel).toBeVisible()
   await expect.poll(geometry).toEqual({ x: 640, y: 250, width: 440, height: 620 })
+  const screenshot = await page.screenshot({ omitBackground: true })
+  const alpha = await page.evaluate(async png => {
+    const image = new Image()
+    image.src = 'data:image/png;base64,' + png
+    await image.decode()
+    const canvas = document.createElement('canvas')
+    canvas.width = image.width
+    canvas.height = image.height
+    const ctx = canvas.getContext('2d')!
+    ctx.drawImage(image, 0, 0)
+    const right = canvas.width - 1
+    const bottom = canvas.height - 1
+    return [[0, 0], [right, 0], [0, bottom], [right, bottom], [16, 16]]
+      .map(([x, y]) => ctx.getImageData(x, y, 1, 1).data[3])
+  }, screenshot.toString('base64'))
+  expect(alpha).toEqual([0, 0, 0, 0, 255])
   await toggle()
   await expect(capsule).toBeVisible()
   await page.evaluate(() => (window as any).moveCapsule(-212, 1044))

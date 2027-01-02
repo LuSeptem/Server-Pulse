@@ -157,7 +157,7 @@ Each monitored server uses one long-lived SSH collection session. The remote sam
 
 ### Move, dock, and tray
 
-- Drag an empty area of the title bar to move the window.
+- The expanded monitor has 16 px rounded corners with transparent cutouts. Drag an empty area of the title bar to move it.
 - The default startup view is a draggable mini capsule. Drag its left grip, click the counts to expand, or hover for details. The panel opens at the capsule on its current display and shifts inward to fit the work area. Clicking another window returns the capsule to its last position.
 - Counts show online/monitored servers and idle/detected GPUs on online monitored servers. Idle requires complete process attribution, no compute processes, utilization below 5% and less than 512 MiB of used VRAM. Missing required data never counts as idle. Amber indicates incomplete connectivity, no online servers or shortcut registration failure.
 - On Windows, `Alt + Shift + S` toggles the panel. Change the letter or disable the shortcut in the collapse menu. If registration fails, use the capsule or tray.
